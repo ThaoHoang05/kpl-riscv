@@ -1,0 +1,239 @@
+# Bộ sinh mã RISC-V của kplc
+
+Tài liệu này mô tả cách `kplc` (thư mục `kplc-complete/`) dịch KPL sang hợp ngữ **RISC-V RV32IM** chạy trên RARS:
+vai trò thanh ghi, frame, cách gọi chương trình con và cất ngữ cảnh, mã cho từng câu lệnh.
+Phần cuối đánh giá lệnh giả (`mv`, `li`…) so với lệnh cơ sở, kèm số đo trên RARS.
+
+Mã nguồn: `rvgen.c` / `rvgen.h` (sinh mã), `parser.c` (gọi các hàm `rvXxx` trong lúc phân tích cú pháp).
+
+## 1. Tổng thể
+
+- **Một lượt:** parser vừa phân tích cú pháp, vừa kiểm tra ngữ nghĩa, vừa sinh mã. Hợp ngữ được ghi vào bộ đệm và chỉ ghi ra file khi dịch xong không có lỗi.
+- **Biểu thức nằm trong thanh ghi.** Mỗi hàm sinh mã của biểu thức đẩy *thanh ghi* chứa kết quả lên một "ngăn xếp thanh ghi" tồn tại lúc dịch. Toán tử lấy hai thanh ghi ra, sinh một lệnh (`add t0, t0, t1`) rồi đẩy lại một thanh ghi. Lúc chạy không có ngăn xếp toán hạng nào.
+- **Biến nằm trong bộ nhớ**, trong frame của khối khai báo nó, trên stack thật của RISC-V.
+- **Bố cục file `.s`:**
+
+  ```asm
+  .text
+      j    main          # RARS chạy từ lệnh đầu tiên của .text
+  # PROCEDURE ...        # các chương trình con, mỗi cái liền một khối
+  TEN_n:  ...
+  # PROGRAM ...
+  main:   ...
+      li   a7, 10
+      ecall              # kết thúc
+  ```
+
+  Chương trình con lồng bên trong được dịch xong *trước* thân của khối bao nó, nên nhãn của mỗi chương trình con được đặt ngay trước thân nó, không cần lệnh nhảy vượt qua.
+  Nhãn chương trình con là `TÊN_số` (số thứ tự để không trùng khi hai khối có chương trình con cùng tên); nhãn rẽ nhánh là `L số`.
+
+## 2. Vai trò thanh ghi
+
+| Thanh ghi | Vai trò trong mã kplc | Quy ước chuẩn RISC-V |
+|---|---|---|
+| `zero` | Không dùng (chỉ xuất hiện khi lệnh giả được dịch ra) | Luôn bằng 0 |
+| `sp` | Đỉnh stack: trừ khi cấp frame hoặc khi cất thanh ghi quanh lời gọi | Giống chuẩn |
+| `s0` | **Con trỏ frame (fp)** của khối đang chạy; mọi biến/tham số là `offset(s0)` | Giống chuẩn (`s0/fp`) |
+| `ra` | Địa chỉ trả về (`jal ra, …` / `ret`) | Giống chuẩn |
+| `a0`–`a6` | Đối số thứ 1–7 | Giống chuẩn (chuẩn có tới `a7`) |
+| `a0` | Giá trị trả về của hàm; đối số/kết quả của `ecall` | Giống chuẩn |
+| `a7` | Mã dịch vụ `ecall`; **thanh ghi nháp** khi hằng/offset vượt 12 bit | Chuẩn: đối số thứ 8 |
+| `t2` | **Static link** truyền cho chương trình con được gọi | Riêng (giống "static chain" của GCC) |
+| `t0 t1 t3–t6 s1–s11` | **Bể 17 thanh ghi tạm**: giá trị trung gian, địa chỉ phần tử mảng, base của frame ngoài | Chuẩn: `s1–s11` do bên được gọi cất |
+| `gp`, `tp` | Không dùng | |
+
+Thanh ghi tạm được cấp lần lượt từ đầu bể (`t0`, `t1`, `t3`, …) và trả lại ngay khi dùng xong, nên biểu thức thường chỉ dùng vài thanh ghi `t`.
+Thanh ghi `s1`… chỉ được dùng khi có hơn 6 giá trị cùng sống, ví dụ biểu thức lồng sâu hoặc gán đồng thời nhiều biến.
+Nếu cần hơn 17 thanh ghi, `kplc` báo `Expression too complex: out of registers.`
+
+## 3. Frame
+
+Mỗi khối (chương trình chính, hàm, thủ tục) có một frame. `s0` trỏ vào đầu frame; stack mọc xuống, nên frame nằm từ `s0` đến `s0 + 4·frameSize`.
+
+```
+   0(s0)   giá trị trả về (hàm)
+   4(s0)   s0 của bên gọi            (dynamic link)
+   8(s0)   ra                        (địa chỉ trả về)
+  12(s0)   static link               (s0 của khối bao ngoài theo mã nguồn)
+  16(s0)…  tham số, rồi biến cục bộ  (offset = 4 × localOffset trong symtab)
+```
+
+Bố cục này giống frame của máy ảo cũ (ô 0–3 dành riêng), nên lấy thẳng `localOffset` của bảng ký hiệu rồi nhân 4.
+Mảng `ARRAY(.n.) OF T` chiếm `n × kích thước T` word liên tiếp.
+
+**Truy cập biến:**
+
+| Trường hợp | Mã |
+|---|---|
+| Biến của khối hiện tại | `lw t0, off(s0)` / `sw t0, off(s0)` |
+| Biến của khối ngoài *p* tầng | `lw t1, 12(s0)`, rồi `p−1` lần `lw t1, 12(t1)`; sau đó `lw t0, off(t1)` |
+| Tham số `VAR` | ô tham số chứa **địa chỉ** biến thật: `lw t1, off(s0)` rồi `lw t0, 0(t1)` |
+| Phần tử mảng `A(.i.)(.j.)` | địa chỉ = `s0 + off + i·4·size(A[i]) + j·4·size(A[i][j])`; nhân bằng `slli` nếu là lũy thừa của 2, không thì `li a7, k` + `mul` |
+| Giá trị trả về `F := e` (kể cả từ chương trình con lồng trong `F`) | ô `0` của frame của `F`, đi theo static link nếu cần |
+| Offset > 2047 (ví dụ example8: mảng 1000 phần tử) | `li a7, off` · `add a7, a7, base` · `lw t0, 0(a7)` |
+
+## 4. Gọi chương trình con và cất ngữ cảnh
+
+### 4.1 Trình tự một lời gọi
+
+```asm
+    <tính đối số vào thanh ghi tạm>
+    mv   a0, t?            # đối số → a0..a6
+    addi sp, sp, -4k       # (1) bên gọi cất k thanh ghi tạm còn đang dùng
+    sw   t0, 0(sp)
+    ...
+    mv   t2, s0            # (2) static link (hoặc lw t2, 12(s0) ... nếu khai báo ở khối ngoài)
+    jal  ra, TEN_n         # (3) gọi; ra = địa chỉ quay về
+    lw   t0, 0(sp)         # (4) nạp lại thanh ghi tạm
+    ...
+    addi sp, sp, 4k
+    mv   t?, a0            # (5) hàm: lấy giá trị trả về
+```
+
+Thân chương trình con:
+
+```asm
+TEN_n:
+    addi sp, sp, -4F       # cấp frame F word
+    sw   s0, 4(sp)         # cất fp của bên gọi
+    sw   ra, 8(sp)         # cất địa chỉ trả về
+    sw   t2, 12(sp)        # cất static link
+    mv   s0, sp            # fp mới
+    sw   a0, 16(s0)        # cất tham số vào frame
+    ...                    # thân
+    lw   a0, 0(s0)         # (hàm) giá trị trả về
+    lw   ra, 8(s0)         # khôi phục ra
+    addi sp, s0, 4F        # huỷ frame
+    lw   s0, 4(s0)         # khôi phục fp của bên gọi
+    ret
+```
+
+### 4.2 Ngữ cảnh nào được cất, ai cất
+
+| Thành phần ngữ cảnh | Ai cất | Ở đâu |
+|---|---|---|
+| `ra` (địa chỉ trả về) | Bên được gọi (prologue) | `8(s0)` |
+| `s0` của bên gọi (fp) | Bên được gọi | `4(s0)` |
+| Static link | Bên gọi tính vào `t2`, bên được gọi cất | `12(s0)` |
+| Tham số | Bên được gọi cất từ `a0..a6` vào frame | `16(s0)…` |
+| Thanh ghi tạm đang giữ giá trị (`t0 t1 t3–t6 s1–s11`) | **Bên gọi**, chỉ những thanh ghi đang dùng | đỉnh stack, ngay trước `jal` |
+| `sp` | Tự khôi phục: `addi sp, s0, 4F` | – |
+| Biến, giá trị trả về | Nằm sẵn trong frame, không cần cất | – |
+
+Vì sao tham số phải cất vào frame chứ không giữ trong `a0..`: lời gọi tiếp theo sẽ ghi đè `a0..`; đệ quy cần mỗi lần gọi một bản riêng; chương trình con lồng bên trong truy cập tham số của khối ngoài qua static link, tức là qua bộ nhớ.
+
+### 4.3 Kiểm tra trên RARS
+
+Test `tests/context.kpl` ép bên gọi giữ nhiều giá trị qua lời gọi:
+
+```pascal
+x := 100+(200+(300+(...(1000+DEEP(3) - DEEP(3))...)));   (* 10 giá trị đang chờ khi gọi DEEP *)
+```
+
+`DEEP` đệ quy và gọi hàm lồng `LEAF`, cả hai đều tính biểu thức lồng 10 tầng. Trong mã sinh ra, các thanh ghi `s1`–`s7` đều được dùng, và một lời gọi phải cất 11 thanh ghi:
+
+```asm
+    li   s5, 3
+    mv   a0, s5
+    addi sp, sp, -40
+    sw   t0, 0(sp)
+    sw   t1, 4(sp)
+    ...
+    sw   s4, 36(sp)
+    mv   t2, s0
+    jal  ra, DEEP_1
+    lw   t0, 0(sp)
+    ...
+```
+
+Kết quả:
+- In ra `5500` và `336`, đúng với giá trị tính tay và với máy ảo gốc (có trong `make test`).
+- Chèn thêm `sub a0, sp, s0` + in ra ở cuối `main`, sau 200 vòng lặp với hàng nghìn lời gọi: kết quả `0`, nghĩa là mọi lời gọi trả lại stack đúng bằng phần đã lấy.
+
+Ngoài ra `tests/calls.kpl` kiểm tra gọi hàm giữa biểu thức, chuyền tiếp tham số `VAR`, static link 3 tầng; `example9` kiểm tra gán giá trị trả về cho hàm bao ngoài từ thủ tục lồng trong.
+
+### 4.4 So với quy ước gọi hàm chuẩn của RISC-V
+
+Quy ước chuẩn chia thanh ghi thành hai loại: `t*`/`a*` do **bên gọi** cất nếu cần, còn `s*` do **bên được gọi** cất nếu nó dùng. kplc khác ở chỗ coi cả `s1–s11` là thanh ghi tạm do bên gọi cất.
+
+| | kplc | Quy ước chuẩn |
+|---|---|---|
+| Cất `s*` | Bên gọi cất nếu đang dùng | Bên được gọi cất nếu sẽ dùng |
+| Thường gặp | Biểu thức ngắn chỉ dùng `t0`–`t6` → không cất `s*` nào, prologue gọn | Như nhau khi không dùng `s*` |
+| Code C chuẩn gọi vào hàm do kplc sinh | Không an toàn: hàm kplc có thể ghi đè `s1–s11` mà không khôi phục | An toàn |
+
+Với chương trình KPL (chỉ gọi lẫn nhau), cách của kplc đúng và đơn giản: mỗi lời gọi chỉ cất đúng các thanh ghi đang có giá trị cần giữ, không cần biết hàm được gọi dùng những thanh ghi nào.
+
+## 5. Mã cho câu lệnh
+
+| KPL | RISC-V |
+|---|---|
+| `x := e` | `<e>` vào `t0` · `sw t0, off(s0)` |
+| `x1, x2 := e1, e2` | địa chỉ vế trái · `<e1>` vào `t0`, `<e2>` vào `t1` · `sw t1, …x2` · `sw t0, …x1` (tính hết vế phải rồi mới ghi, nên `a, b := b, a` hoán đổi đúng) |
+| `SUM e1, …, en` | `<e1>` · `<e2>` · `add` · … |
+| `-e` | `<e>` · `neg t0, t0` |
+| `a op b` (`+ - * /`) | `add` / `sub` / `mul` / `div` |
+| `IF c THEN S1 ELSE S2` | `<nhánh khi c sai> Lelse` · S1 · `j Lend` · `Lelse:` S2 · `Lend:` |
+| `WHILE c DO S` | `Lbeg:` · `<nhánh khi c sai> Lend` · S · `j Lbeg` · `Lend:` |
+| `FOR v := e1 TO e2 DO S` | `v := e1` · `Lbeg:` · `lw v` · `<e2>` · `blt e2, v, Lend` · S · `lw v` · `addi 1` · `sw v` · `j Lbeg` · `Lend:` (địa chỉ `v` tính một lần, `e2` tính lại mỗi vòng như bản máy ảo) |
+| `CALL WRITEI(e)` / `WRITEC(e)` | `mv a0, t0` · `li a7, 1` / `11` · `ecall` |
+| `CALL WRITELN` | `li a0, 10` · `li a7, 11` · `ecall` |
+| `READI` / `READC` | `li a7, 5` / `12` · `ecall` · `mv t0, a0` |
+
+Điều kiện dịch thành **một lệnh rẽ nhánh nhảy khi điều kiện sai**:
+
+| Điều kiện | Lệnh | Điều kiện | Lệnh |
+|---|---|---|---|
+| `a = b` | `bne a, b, L` | `a >= b` | `blt a, b, L` |
+| `a != b` | `beq a, b, L` | `a > b` | `bge b, a, L` |
+| `a < b` | `bge a, b, L` | `a <= b` | `blt b, a, L` |
+
+## 6. Lệnh giả có cần thiết không? So sánh với lệnh cơ sở
+
+kplc sinh các lệnh giả (bảng B.7): `mv`, `li`, `neg`, `j`, `ret`. Lệnh giả **không phải lệnh máy**: trình hợp dịch (RARS) thay mỗi lệnh giả bằng một hoặc hai lệnh cơ sở.
+
+| Lệnh giả | Lệnh cơ sở (theo PDF) | RARS thực sự dịch thành |
+|---|---|---|
+| `mv rd, rs` | `addi rd, rs, 0` | `add rd, x0, rs` |
+| `li rd, imm` (−2048..2047) | `addi rd, x0, imm` | giống PDF |
+| `li rd, imm` (lớn hơn) | `lui rd, hi` + `addi rd, rd, lo` | giống PDF (2 lệnh) |
+| `neg rd, rs` | `sub rd, x0, rs` | giống PDF |
+| `j L` | `jal x0, L` | giống PDF |
+| `ret` | `jalr x0, ra, 0` | giống PDF |
+
+### 6.1 Đo trên RARS
+
+Mình viết một script đổi mọi lệnh giả trong file `.s` sang lệnh cơ sở theo cột 2, rồi dùng RARS để (1) xuất mã máy của đoạn `.text` (`a dump .text HexText`) và (2) đếm số lệnh thực thi (`ic`):
+
+| Chương trình | Dòng lệnh trong `.s` (giả / cơ sở) | Mã máy (word) | Word khác nhau | Lệnh thực thi (giả / cơ sở) |
+|---|---|---|---|---|
+| calls | 409 / 409 | 409 / 409 | 68 (đều là `mv`) | 6132 / 6132 |
+| example8 | 188 / 223 | 223 / 223 | 6 (đều là `mv`) | 1148 / 1148 |
+| example3 | 130 / 130 | 130 / 130 | 19 (đều là `mv`) | 2479 / 2479 |
+
+- **Số lệnh máy và số lệnh thực thi bằng nhau tuyệt đối.** Những word khác nhau đều là `mv`: RARS mã hoá nó là `add rd, x0, rs`, còn bản tay theo PDF là `addi rd, rs, 0`. Cả hai đều là một lệnh, tốn một chu kỳ.
+- example8 có 188 dòng nhưng 223 lệnh máy vì `li` với hằng lớn (như `li a7, 4004` để truy cập biến sau mảng 1000 phần tử) bung thành `lui` + `addi`. Viết tay bằng lệnh cơ sở cũng phải dùng đúng 2 lệnh đó.
+
+### 6.2 Kết luận
+
+- **Về hiệu năng: lệnh giả không tốn thêm gì.** Chúng chỉ là cách viết tắt; mã máy sinh ra giống hệt (hoặc tương đương 1:1) lệnh cơ sở.
+- **Về sự cần thiết:** lệnh giả giúp mã dễ đọc (`mv s0, sp` rõ nghĩa hơn `addi s0, sp, 0`), và `li` tự xử lý hằng 32 bit: tự tách phần cao/thấp, kể cả trường hợp bit 11 của phần thấp bằng 1 phải cộng 1 vào phần cao. Bộ sinh mã vì thế không phải tự làm việc đó. Không dùng lệnh giả thì mã chạy y hệt, chỉ khó đọc hơn.
+- **Hiệu năng thật nằm ở chỗ khác:** số lệnh *thực thi*. Một vài chỗ mã kplc hiện tại còn dư (chưa tối ưu):
+
+  | Hiện tại | Có thể thay bằng | Tiết kiệm |
+  |---|---|---|
+  | `li t1, 1` · `sub t0, t0, t1` | `addi t0, t0, -1` | 1 lệnh |
+  | `sw t0, 16(s0)` · `lw t0, 16(s0)` (gán rồi đọc ngay) | bỏ `lw` | 1 lệnh truy cập bộ nhớ |
+  | `lw t0, …` · `mv a0, t0` | `lw a0, …` | 1 lệnh |
+  | Biến luôn nằm trong bộ nhớ | Giữ biến hay dùng trong thanh ghi `s*` | nhiều `lw`/`sw` |
+
+  Những tối ưu này giảm số lệnh thực thi, khác với việc đổi lệnh giả sang lệnh cơ sở (không giảm gì).
+
+## 7. Giới hạn
+
+- Tối đa 7 tham số (`a0`–`a6`; `a7` dành cho `ecall` và làm thanh ghi nháp).
+- Tối đa 17 thanh ghi tạm cùng sống; tối đa 64 biến trong một lệnh gán đồng thời.
+- Lệnh rẽ nhánh nhảy được ±4 KiB: thân `IF`/`WHILE`/`FOR` quá dài thì RARS báo lỗi khi assemble.
+- Chia cho 0: RISC-V không báo lỗi, `div` trả về −1 (máy ảo cũ báo `Divide by zero`).
+- RARS đọc mỗi `READI`/`READC` một dòng; `READC` cần dòng đúng 1 ký tự.
+- Code viết theo quy ước chuẩn (ví dụ C) không gọi an toàn vào hàm do kplc sinh (xem 4.4).

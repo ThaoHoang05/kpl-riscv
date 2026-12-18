@@ -1,0 +1,52 @@
+PROGRAM CALLS; (* Goi ham trong bieu thuc, VAR, static link nhieu tang *)
+CONST TEN = 10;
+VAR x : INTEGER; y : INTEGER; c : CHAR;
+    a : ARRAY(.5.) OF INTEGER;
+
+FUNCTION FIB(n : INTEGER) : INTEGER;
+BEGIN
+  IF n < 2 THEN FIB := n ELSE FIB := FIB(n - 1) + FIB(n - 2)
+END;
+
+FUNCTION ADD3(p : INTEGER; q : INTEGER; r : INTEGER) : INTEGER;
+BEGIN ADD3 := p * 100 + q * 10 + r END;
+
+PROCEDURE INC(VAR v : INTEGER);
+BEGIN v := v + 1 END;
+
+PROCEDURE TWICE(VAR w : INTEGER);   (* chuyen tiep tham so VAR *)
+BEGIN CALL INC(w); CALL INC(w) END;
+
+PROCEDURE OUTER(k : INTEGER);
+  VAR m : INTEGER;
+  PROCEDURE MID;
+    PROCEDURE INNER;
+    BEGIN
+      m := m + k;          (* bien cua OUTER: 2 tang static link *)
+      x := x + 1000;       (* bien toan cuc: 3 tang *)
+      CALL INC(m)
+    END;
+  BEGIN CALL INNER; CALL INNER END;
+BEGIN
+  m := 0;
+  CALL MID;
+  CALL WRITEI(m); CALL WRITELN
+END;
+
+BEGIN
+  x := 1 + FIB(10) * (3 + FIB(5));          (* 1 + 55 * 8 *)
+  CALL WRITEI(x); CALL WRITELN;
+  CALL WRITEI(ADD3(FIB(3), ADD3(0, 0, 4), - FIB(1) + 8)); CALL WRITELN;
+  y := 7;
+  CALL TWICE(y); CALL WRITEI(y); CALL WRITELN;
+  a(.2.) := 40;
+  CALL INC(a(.2.)); CALL WRITEI(a(.2.)); CALL WRITELN;
+  CALL OUTER(5); CALL WRITEI(x); CALL WRITELN;
+  CALL WRITEI(- 17 / 5); CALL WRITEC(' '); CALL WRITEI(TEN - 3 - 2); CALL WRITELN;
+  c := 'm';
+  WHILE c <= 'p' DO BEGIN CALL WRITEC(c); c := 'p'; CALL WRITEC(c); c := 'z' END;
+  CALL WRITELN;
+  x, a(.1.), y := (SUM a(.2.), 1, FIB(6)), x / 1000, x;
+  CALL WRITEI(x); CALL WRITEC(' '); CALL WRITEI(a(.1.)); CALL WRITEC(' '); CALL WRITEI(y);
+  IF x > y THEN CALL WRITEC('>') ELSE IF x = y THEN CALL WRITEC('=') ELSE CALL WRITEC('<')
+END.

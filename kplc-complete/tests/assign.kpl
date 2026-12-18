@@ -1,0 +1,9 @@
+PROGRAM T; VAR x : INTEGER; y : INTEGER; z : INTEGER; c : CHAR; a : ARRAY(.3.) OF INTEGER;
+BEGIN
+  x := 1; y := 2; z := 3; c := 'q';
+  x, y, z, c := z, x, y + 10, 'k';
+  a(.0.), a(.1.) := x * 2, y;
+  a(.0.), a(.1.) := a(.1.), a(.0.);
+  CALL WRITEI(x); CALL WRITELN; CALL WRITEI(y); CALL WRITELN; CALL WRITEI(z); CALL WRITELN; CALL WRITEC(c); CALL WRITELN;
+  CALL WRITEI(a(.0.)); CALL WRITELN; CALL WRITEI(a(.1.))
+END.
