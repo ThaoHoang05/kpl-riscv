@@ -48,8 +48,8 @@ void rvLValueOf(Object* obj, LValue* lv);
 void rvIndex(LValue* lv, int elementSize);   // lay chi so tu dinh, cong vao dia chi
 void rvLoad(LValue* lv);          // day gia tri o nho; lv van dung duoc
 void rvLoadFree(LValue* lv);      // day gia tri o nho; giai phong lv
-void rvStore(LValue* lv);
-void rvStoreMany(LValue lvs[], int n);   // gan dong thoi, ghi trai sang phai         // lay gia tri o dinh, ghi vao o nho
+void rvStore(LValue* lv);         // lay gia tri o dinh, ghi vao o nho
+void rvStoreMany(LValue lvs[], int n);   // gan dong thoi, ghi trai sang phai
 void rvPushAddress(LValue* lv);   // day dia chi o nho (tham so VAR); giai phong lv
 void rvFreeLValue(LValue* lv);
 

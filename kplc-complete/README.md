@@ -4,6 +4,7 @@
 Chỉ dùng các lệnh trong *RISC-V Instruction Set Summary* (`../docs/`): RV32I, `mul`/`div`, lệnh giả và `ecall`.
 
 - Thiết kế bộ sinh mã, vai trò thanh ghi, cách cất ngữ cảnh: [`../docs/SINH_MA_RISCV.md`](../docs/SINH_MA_RISCV.md)
+- Giải thích chi tiết từng hàm: [`../docs/RVGEN.md`](../docs/RVGEN.md) (bộ sinh hợp ngữ), [`../docs/AST.md`](../docs/AST.md) (cây biểu thức)
 - Tổng quan tập lệnh RISC-V: [`../docs/RISCV_TONG_QUAN.md`](../docs/RISCV_TONG_QUAN.md)
 - `HUONG_DAN.md/.pdf` mô tả bản cũ sinh mã máy ảo ngăn xếp (`kplrun`), giữ lại để tham khảo.
 

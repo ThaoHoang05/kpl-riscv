@@ -18,7 +18,7 @@ Cập nhật mục **Nhật ký** mỗi khi có thay đổi đáng kể.
 - Bản máy ảo gốc (đã bỏ khỏi build, file vẫn còn trên đĩa): `codegen.c/h`, `instructions.c/h`, `interpreter/`, `tests/expected/` (mã máy ảo chuẩn), `kplrun`.
   Bản gốc nguyên vẹn: `C:\Users\HP\Downloads\kplc-complete (1)\kplc-complete`.
 - `~/CTD/riscv/kplc-complete` là một lần thử RISC-V cũ. Người dùng yêu cầu **không dùng/không tham khảo** bản đó.
-- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả, AST), `docs/MO_TA_DU_AN.md` (mô tả chi tiết toàn dự án để làm slide báo cáo).
+- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả, AST), `docs/MO_TA_DU_AN.md` (mô tả chi tiết toàn dự án để làm slide báo cáo), `docs/RVGEN.md` và `docs/AST.md` (giải thích từng nhóm hàm của `rvgen.c` và `ast.c`: vai trò, ý tưởng, ví dụ mã thật).
   `HUONG_DAN.md/.pdf` vẫn là hướng dẫn bản máy ảo (chỉ thêm ghi chú đầu file ở bản `.md`; máy không có `pandoc` nên `.pdf` chưa tạo lại).
 
 ## Lệnh thường dùng (trong `kplc-complete/`)
@@ -96,3 +96,4 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 - **2026-12-27** – Gán đồng thời đổi sang ghi **trái sang phải** (`rvStoreMany` trong `rvgen.c`, gọi từ `compileAssignSt`): swap giờ là `sw t0, a` rồi `sw t1, b`. Vế trái trùng thì vế sau thắng (khác máy ảo). Test mới `dup.kpl` (đáp án tính tay: `2`, `95`). 16/16 OK.
 - **2026-12-27** – Tối ưu thêm: peephole trong `rvgen.c` (`moveFromDying`, `readDying`, xem Kiến trúc) và luật gộp hằng `(x ± c1) ± c2` trong `astBin`. Làm trên bản sao trước. Test mới `peep.kpl` (đáp án tính tay). Số lệnh thực thi (15 test, trừ deep, dup): 102 960 → 98 073 (−5%, 0.93 lần máy ảo); `MO_TA_DU_AN.md` thêm mục 9.7, cập nhật 11, 12.1, 12.2. 17/17 OK.
 - **2026-12-27** – Gọn `rvgen`: kiểm tra cả 32 hàm trong `rvgen.h` đều đang được dùng (AST quyết định sinh gì, rvgen lo thanh ghi/frame/gọi/ecall nên không thay được). Bỏ `rvIncrement` (vòng FOR dùng `rvAddImm(1)`), gộp `rvBinarySwapped` vào `rvBinary(op, swapped)`. Mọi `tests/*.s` giống hệt trước, 17/17 OK.
+- **2026-12-27** – Viết `docs/RVGEN.md` và `docs/AST.md` (vai trò, ý tưởng, từng nhóm hàm, ví dụ mã sinh thật). Sửa chú thích lệch của `rvStore` trong `rvgen.h`.
