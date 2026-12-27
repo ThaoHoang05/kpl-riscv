@@ -51,8 +51,18 @@ int main(int argc, char *argv[]) {
   for ( i = 3; i < argc; i ++) 
     analyseParam(argv[i]);
 
+  // Luot 1: phan tich (bien nao phai nam trong bo nho, pham vi nao can frame).
+  // Loi cu phap / ngu nghia duoc bao ngay o luot nay.
   rvInit();
+  rvSetAnalysis(1);
+  if (compile(argv[1]) == IO_ERROR) {
+    printf("Can\'t read input file!\n");
+    return -1;
+  }
 
+  // Luot 2: sinh ma that
+  rvInit();
+  rvSetAnalysis(0);
   if (compile(argv[1]) == IO_ERROR) {
     printf("Can\'t read input file!\n");
     return -1;

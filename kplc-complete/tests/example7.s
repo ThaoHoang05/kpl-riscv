@@ -3,23 +3,17 @@
 
 # PROGRAM EXAMPLE2
 main:
-    addi sp, sp, -20
-    mv   s0, sp
-    li   t0, 1
-    sw   t0, 16(s0)
+    li   s11, 1
 L1:
-    lw   t0, 16(s0)
-    li   t1, 7
-    blt  t1, t0, L2
+    li   t0, 7
+    blt  t0, s11, L2
     li   a0, 10
     li   a7, 11
     ecall
-    lw   a0, 16(s0)
+    mv   a0, s11
     li   a7, 1
     ecall
-    lw   t0, 16(s0)
-    addi t0, t0, 1
-    sw   t0, 16(s0)
+    addi s11, s11, 1
     j    L1
 L2:
     li   a7, 10

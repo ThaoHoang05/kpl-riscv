@@ -1,21 +1,12 @@
 .text
     j    main
 
-# FUNCTION F
+# FUNCTION F (khong frame)
 F_1:
-    addi sp, sp, -24
-    sw   s0, 4(sp)
-    sw   ra, 8(sp)
-    sw   t2, 12(sp)
-    mv   s0, sp
-    sw   a0, 16(s0)
-    sw   a1, 20(s0)
-    li   t0, 10
-    sw   t0, 0(s0)
-    lw   a0, 0(s0)
-    lw   ra, 8(s0)
-    addi sp, s0, 24
-    lw   s0, 4(s0)
+    mv   s11, a0
+    mv   s10, a1
+    li   s9, 10
+    mv   a0, s9
     ret
 
 # PROCEDURE P
@@ -25,7 +16,7 @@ P_2:
     sw   ra, 8(sp)
     sw   t2, 12(sp)
     mv   s0, sp
-    sw   a0, 16(s0)
+    mv   s11, a0
     li   t0, 97
     sw   t0, 60(s0)
     li   t0, 10
@@ -33,8 +24,7 @@ P_2:
     mv   a0, t0
     lw   t2, 12(s0)
     jal  ra, F_1
-    mv   t0, a0
-    sw   t0, 16(s0)
+    mv   s11, a0
     lw   ra, 8(s0)
     addi sp, s0, 64
     lw   s0, 4(s0)

@@ -34,15 +34,15 @@ Mã nguồn: `rvgen.c` / `rvgen.h` (sinh lệnh), `ast.c` / `ast.h` (cây biểu
 
 | Thanh ghi | Vai trò trong mã kplc | Quy ước chuẩn RISC-V |
 |---|---|---|
-| `zero` | Không dùng (chỉ xuất hiện khi lệnh giả được dịch ra) | Luôn bằng 0 |
-| `sp` | Đỉnh stack: trừ khi cấp frame hoặc khi cất thanh ghi quanh lời gọi | Giống chuẩn |
-| `s0` | **Con trỏ frame (fp)** của khối đang chạy; mọi biến/tham số là `offset(s0)` | Giống chuẩn (`s0/fp`) |
+| `zero` | Hằng 0 làm toán hạng đọc: `bne t0, zero, …`, `sw zero, …`, `mv s11, zero` | Luôn bằng 0 |
+| `sp` | Đỉnh stack: chỉ dùng khi cấp frame (khối cần frame, mục 10) hoặc khi cất thanh ghi quanh lời gọi | Giống chuẩn |
+| `s0` | **Con trỏ frame (fp)** của khối đang chạy; biến/tham số nằm trong bộ nhớ là `offset(s0)` | Giống chuẩn (`s0/fp`) |
 | `ra` | Địa chỉ trả về (`jal ra, …` / `ret`) | Giống chuẩn |
 | `a0`–`a6` | Đối số thứ 1–7 | Giống chuẩn (chuẩn có tới `a7`) |
 | `a0` | Giá trị trả về của hàm; đối số/kết quả của `ecall` | Giống chuẩn |
 | `a7` | Mã dịch vụ `ecall`; **thanh ghi nháp** khi hằng/offset vượt 12 bit | Chuẩn: đối số thứ 8 |
 | `t2` | **Static link** truyền cho chương trình con được gọi | Riêng (giống "static chain" của GCC) |
-| `t0 t1 t3–t6 s1–s11` | **Bể 17 thanh ghi tạm**: giá trị trung gian, địa chỉ phần tử mảng, base của frame ngoài | Chuẩn: `s1–s11` do bên được gọi cất |
+| `t0 t1 t3–t6 s1–s11` | **Bể 17 thanh ghi**: thanh ghi tạm (giá trị trung gian, địa chỉ phần tử mảng, base của frame ngoài) cấp từ đầu bể; tối đa 8 **biến** của khối đang chạy giữ ở cuối bể (`s11` … `s4`, mục 10) | Chuẩn: `s1–s11` do bên được gọi cất |
 | `gp`, `tp` | Không dùng | |
 
 Thanh ghi tạm được cấp lần lượt từ đầu bể (`t0`, `t1`, `t3`, …) và trả lại ngay khi dùng xong, nên biểu thức thường chỉ dùng vài thanh ghi `t`.
@@ -51,7 +51,7 @@ Nếu cần hơn 17 thanh ghi, `kplc` báo `Expression too complex: out of regis
 
 ## 3. Frame
 
-Mỗi khối (chương trình chính, hàm, thủ tục) có một frame. `s0` trỏ vào đầu frame; stack mọc xuống, nên frame nằm từ `s0` đến `s0 + 4·frameSize`.
+Mỗi khối (chương trình chính, hàm, thủ tục) **cần frame** (mục 10) thì có một frame. `s0` trỏ vào đầu frame; stack mọc xuống, nên frame nằm từ `s0` đến `s0 + 4·frameSize`.
 
 ```
    0(s0)   giá trị trả về (hàm)
@@ -118,16 +118,16 @@ TEN_n:
 | `ra` (địa chỉ trả về) | Bên được gọi (prologue) | `8(s0)` |
 | `s0` của bên gọi (fp) | Bên được gọi | `4(s0)` |
 | Static link | Bên gọi tính vào `t2`, bên được gọi cất | `12(s0)` |
-| Tham số | Bên được gọi cất từ `a0..a6` vào frame | `16(s0)…` |
-| Thanh ghi tạm đang giữ giá trị (`t0 t1 t3–t6 s1–s11`) | **Bên gọi**, chỉ những thanh ghi đang dùng | đỉnh stack, ngay trước `jal` |
+| Tham số | Bên được gọi chép từ `a0..a6` vào thanh ghi biến, hoặc vào frame nếu phải nằm trong bộ nhớ | `s4–s11`, hoặc `16(s0)…` |
+| Thanh ghi tạm đang giữ giá trị, và thanh ghi biến còn được đọc sau lời gọi | **Bên gọi** | đỉnh stack, ngay trước `jal` |
 | `sp` | Tự khôi phục: `addi sp, s0, 4F` | – |
-| Biến, giá trị trả về | Nằm sẵn trong frame, không cần cất | – |
+| Biến, giá trị trả về nằm trong bộ nhớ | Nằm sẵn trong frame, không cần cất | – |
 
-Vì sao tham số phải cất vào frame chứ không giữ trong `a0..`: lời gọi tiếp theo sẽ ghi đè `a0..`; đệ quy cần mỗi lần gọi một bản riêng; chương trình con lồng bên trong truy cập tham số của khối ngoài qua static link, tức là qua bộ nhớ.
+Vì sao không giữ tham số trong `a0..`: lời gọi tiếp theo sẽ ghi đè `a0..`. Tham số được chép sang thanh ghi biến; đệ quy vẫn có bản riêng vì bên gọi cất thanh ghi biến còn sống quanh `jal`. Tham số bị chương trình con lồng bên trong truy cập thì phải nằm trong frame, vì nó được đọc qua static link, tức là qua bộ nhớ.
 
 ### 4.3 Kiểm tra trên RARS
 
-Test `tests/context.kpl` ép bên gọi giữ nhiều giá trị qua lời gọi:
+Test `tests/context.kpl` (nay đã bỏ khỏi bộ test, xem `MO_TA_DU_AN.md` mục 12.2; file còn trong commit `a1d9892`) ép bên gọi giữ nhiều giá trị qua lời gọi:
 
 ```pascal
 x := 100+(200+(300+(...(1000+DEEP(3) - DEEP(3))...)));   (* 10 giá trị đang chờ khi gọi DEEP *)
@@ -149,10 +149,10 @@ x := 100+(200+(300+(...(1000+DEEP(3) - DEEP(3))...)));   (* 10 giá trị đang 
     ...
 ```
 
-(Đoạn mã trên và các con số dưới đây đo trên bản **trước** khi có AST. Sau khi có AST, các hằng trở thành số tức thời (`addi`), nên không còn giá trị nào nằm chờ qua lời gọi: 241 → 123 lệnh, 0 thanh ghi `s*`. Test vẫn giữ để kiểm tra kết quả.)
+(Đoạn mã trên và các con số dưới đây đo trên bản **trước** khi có AST. Sau khi có AST, các hằng trở thành số tức thời (`addi`), nên không còn giá trị nào nằm chờ qua lời gọi: 241 → 123 lệnh, 0 thanh ghi `s*`. Test được giữ để kiểm tra kết quả cho tới khi bỏ khỏi bộ test.)
 
 Kết quả:
-- In ra `5500` và `336`, đúng với giá trị tính tay và với máy ảo gốc (có trong `make test`).
+- In ra `5500` và `336`, đúng với giá trị tính tay và với máy ảo gốc.
 - Chèn thêm `sub a0, sp, s0` + in ra ở cuối `main`, sau 200 vòng lặp với hàng nghìn lời gọi: kết quả `0`, nghĩa là mọi lời gọi trả lại stack đúng bằng phần đã lấy.
 
 Ngoài ra `tests/calls.kpl` kiểm tra gọi hàm giữa biểu thức, chuyền tiếp tham số `VAR`, static link 3 tầng; `example9` kiểm tra gán giá trị trả về cho hàm bao ngoài từ thủ tục lồng trong.
@@ -275,3 +275,26 @@ Mô tả chi tiết kèm ví dụ cây và bảng `need`: `docs/MO_TA_DU_AN.md`,
 | `readDying` (`rvStore`, `rvBinary`) | `mv t1, a0` · `mul t0, t0, t1` | `mul t0, t0, a0` |
 
 Thêm luật gộp hằng trong `astBin`: `(x ± c1) ± c2` → `x + (c1 ± c2)` (module 2³²). Test: `peep.kpl`. Số lệnh thực thi giảm thêm khoảng 5%.
+
+## 10. Biến trong thanh ghi, frame chỉ khi cần (`rvgen.c`, hai lượt)
+
+Các mẫu mã ở mục 3–5 là cho biến **nằm trong bộ nhớ**. Từ bản này, biến đơn (`INTEGER`/`CHAR`), tham số và giá trị trả về của hàm được giữ trong `s11, s10, …, s4` (tối đa 8 mỗi khối), trừ khi bị chương trình con lồng truy cập hoặc bị truyền làm tham số `VAR`. Khi đó đọc biến không sinh lệnh nào, còn gán biến là `mv` hoặc được ghi thẳng vào thanh ghi đích.
+
+| Khối | Cần frame (và mới dùng `sp`) khi |
+|---|---|
+| chương trình chính | còn biến phải nằm trong bộ nhớ |
+| hàm / thủ tục | còn biến trong bộ nhớ, có chương trình con lồng, có lời gọi (cất `ra`), hoặc truy cập khối ngoài (static link) |
+
+`kplc` dịch hai lượt: lượt 1 tìm biến bị lộ ra ngoài, phạm vi có lời gọi, và ghi chuỗi sự kiện đọc/ghi/gọi/nhãn/nhảy; lượt 2 sinh mã. Quanh mỗi lời gọi, bên gọi chỉ cất thanh ghi biến còn được đọc sau đó.
+
+```asm
+# swap.kpl: main không cần frame
+main:
+    li   s11, 10           # a := 10
+    li   s10, 20           # b := 20
+    mv   t0, s11           # a, b := b, a
+    mv   s11, s10
+    mv   s10, t0
+```
+
+Số lệnh thực thi giảm thêm 13% (13 test: 10 649 → 9 247). Chi tiết: `RVGEN.md` mục 4.12, `MO_TA_DU_AN.md` mục 9.8. Test: `regvar.kpl`.

@@ -18,7 +18,7 @@ Cập nhật mục **Nhật ký** mỗi khi có thay đổi đáng kể.
 - Bản máy ảo gốc (đã bỏ khỏi build, file vẫn còn trên đĩa): `codegen.c/h`, `instructions.c/h`, `interpreter/`, `tests/expected/` (mã máy ảo chuẩn), `kplrun`.
   Bản gốc nguyên vẹn: `C:\Users\HP\Downloads\kplc-complete (1)\kplc-complete`.
 - `~/CTD/riscv/kplc-complete` là một lần thử RISC-V cũ. Người dùng yêu cầu **không dùng/không tham khảo** bản đó.
-- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả, AST), `docs/MO_TA_DU_AN.md` (mô tả chi tiết toàn dự án để làm slide báo cáo), `docs/RVGEN.md` và `docs/AST.md` (giải thích từng nhóm hàm của `rvgen.c` và `ast.c`: vai trò, ý tưởng, ví dụ mã thật).
+- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả, AST), `docs/MO_TA_DU_AN.md` (mô tả chi tiết toàn dự án để làm slide báo cáo), `docs/RVGEN.md` và `docs/AST.md` (giải thích từng nhóm hàm của `rvgen.c` và `ast.c`: vai trò, ý tưởng, ví dụ mã thật), `docs/QUA_TRINH_CHINH_SUA.md` (từng lần chỉnh sửa sau bản RISC-V đầu: vấn đề, ý tưởng, cách làm, kiểm tra, số liệu; cập nhật khi có thay đổi mới).
   `HUONG_DAN.md/.pdf` vẫn là hướng dẫn bản máy ảo (chỉ thêm ghi chú đầu file ở bản `.md`; máy không có `pandoc` nên `.pdf` chưa tạo lại).
 
 ## Lệnh thường dùng (trong `kplc-complete/`)
@@ -47,12 +47,13 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
   - Gấp hằng lúc dựng cây (không gấp `/0`, `INT_MIN/-1`); bỏ `x+0`, `x*1`…; hằng làm số tức thời (`addi`, `slli`, `neg`, `zero`); chỉ số mảng hằng cộng thẳng vào offset; điều kiện hằng bỏ nhánh.
   - Sethi–Ullman (`need`): nhánh cần nhiều thanh ghi hơn tính trước. **Chỉ đổi thứ tự khi hai nhánh đều không có `N_CALL` (kể cả READI/READC) hoặc một nhánh là hằng** — giữ thứ tự trái → phải của máy ảo khi có hiệu ứng phụ.
 
+- **Biến trong thanh ghi, frame chỉ khi cần (từ 2026-12-27, `docs/RVGEN.md` mục 4.12):** `main.c` dịch **hai lượt** (`rvSetAnalysis(1)` rồi `0`). Lượt 1 sinh mã kiểu cũ rồi bỏ, ghi lại: biến bị lộ ra ngoài (chương trình con lồng truy cập, truyền `VAR`), cờ phạm vi `FLAG_CALLS`/`FLAG_OUTER`, chuỗi sự kiện đọc/ghi/gọi/nhãn/nhảy. Lượt 2: biến đơn, tham số, giá trị trả về không bị lộ → thanh ghi `s11…s4` (tối đa 8/khối, `placeObject`). Frame chỉ khi cần: `main` khi còn biến trong bộ nhớ; CTC khi còn biến trong bộ nhớ, có CTC lồng, có gọi, hoặc truy cập khối ngoài. Quanh `jal` chỉ cất thanh ghi biến còn sống (`liveAfter`) hoặc đang nằm trên `regStack`. Hai lượt phải gọi rvgen cùng thứ tự (`event` kiểm tra, lệch → lỗi nội bộ).
 - **Biểu thức (tầng rvgen):** mỗi hàm sinh mã đẩy thanh ghi chứa kết quả lên "ngăn xếp thanh ghi" lúc dịch (`push`/`pop` trong `rvgen.c`); toán tử lấy 2 thanh ghi, đẩy lại 1.
-  Bể thanh ghi tạm: `t0 t1 t3–t6 s1–s11` (17). Hết thanh ghi → lỗi `Expression too complex` (với AST hầu như không gặp: lồng 30 tầng chỉ dùng 2 thanh ghi). `REG_ZERO` (-2) = thanh ghi `zero`, chỉ dùng làm toán hạng đọc.
+  Bể 17 thanh ghi `t0 t1 t3–t6 s1–s11`: tạm cấp từ đầu bể, biến từ cuối bể; `isTemp(r)` = được ghi đè/giải phóng, thanh ghi biến chỉ đọc (`destFor` cấp đích mới). Hết thanh ghi → lỗi `Expression too complex` (với AST hầu như không gặp: lồng 30 tầng chỉ dùng 2 thanh ghi). `REG_ZERO` (-2) = thanh ghi `zero`, chỉ dùng làm toán hạng đọc.
 - **Thanh ghi dành riêng:** `s0` = fp, `sp`, `ra`; `a0–a6` đối số (tối đa 7 tham số), `a0` giá trị trả về; `t2` static link khi gọi; `a7` mã `ecall` và thanh ghi nháp cho số tức thời > 12 bit.
 - **Frame** (stack thật, mọc xuống; `s0` trỏ đầu frame): `0` giá trị trả về, `4` s0 cũ, `8` ra, `12` static link, từ `16` tham số rồi biến. Offset byte = `4 × localOffset` của symtab (không sửa symtab).
 - **LValue** = (thanh ghi cơ sở, offset). Biến ở phạm vi ngoài: đi theo static link `lw r, 12(r)`. Tham số `VAR`: ô nhớ chứa địa chỉ biến thật. Mảng: `địa chỉ += chỉ số × 4 × kích thước phần tử` (`slli` nếu lũy thừa 2, không thì `mul`).
-- **Gọi:** đối số vào `a0..`, **bên gọi cất mọi thanh ghi tạm đang dùng** lên stack quanh `jal` (kể cả `s1–s11`; đây là quy ước riêng của kplc), static link vào `t2`, `jal ra, TÊN_n`.
+- **Gọi:** đối số vào `a0..`, **bên gọi cất** thanh ghi tạm đang dùng và thanh ghi biến còn sống lên stack quanh `jal` (kể cả `s1–s11`; quy ước riêng của kplc, nhờ vậy CTC lá không cần frame), static link vào `t2`, `jal ra, TÊN_n`.
 - **Điều kiện:** một lệnh nhánh nhảy khi điều kiện **sai** (`=`→`bne`, `<`→`bge`, `>`/`<=` đảo toán hạng).
 - **Bố cục file `.s`:** `.text`, `j main`, rồi các chương trình con (con lồng trong được sinh trước, nên mã mỗi CTC liền một khối), cuối cùng `main:`; kết thúc bằng `ecall` 10.
 - Vào/ra: `ecall` của RARS 1 (WRITEI), 11 (WRITEC/WRITELN), 5 (READI), 12 (READC).
@@ -68,9 +69,9 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 
 ## Trạng thái hiện tại (2026-12-27)
 
-- Build không warning. `make test`: 17/17 OK trên RARS (assign, calls, context, deep, dup, example1–3, 5–9, order, peep, sum, swap); example4 SKIP.
+- Build không warning. `make test`: 17/17 OK trên RARS (assign, calls, deep, dup, example1–3, 5–9, order, peep, regvar, sum, swap); example4 SKIP.
 - Giới hạn đã biết: tối đa 7 tham số; 17 thanh ghi tạm; lệnh nhánh chỉ nhảy ±4 KiB (thân IF/WHILE quá dài → RARS báo lỗi khi assemble);
-  chia cho **biến** bằng 0 không báo lỗi (RISC-V trả −1, máy ảo cũ báo `Divide by zero`); chia cho **hằng** 0 và chỉ số mảng hằng `< 0` hoặc `> n` báo lỗi lúc dịch (`ERR_DIVISION_BY_ZERO`, `ERR_INDEX_OUT_OF_RANGE`; chỉ bắt `> n` vì bài mẫu dùng cả 0..n−1 lẫn 1..n). Mọi biến vẫn nằm trong bộ nhớ (chưa cấp phát thanh ghi cho biến).
+  chia cho **biến** bằng 0 không báo lỗi (RISC-V trả −1, máy ảo cũ báo `Divide by zero`); chia cho **hằng** 0 và chỉ số mảng hằng `< 0` hoặc `> n` báo lỗi lúc dịch (`ERR_DIVISION_BY_ZERO`, `ERR_INDEX_OUT_OF_RANGE`; chỉ bắt `> n` vì bài mẫu dùng cả 0..n−1 lẫn 1..n). Mảng, biến bị CTC lồng truy cập / truyền `VAR`, biến thứ 9+ của một khối vẫn nằm trong bộ nhớ.
 
 ## Vệ sinh repo
 
@@ -97,3 +98,6 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 - **2026-12-27** – Tối ưu thêm: peephole trong `rvgen.c` (`moveFromDying`, `readDying`, xem Kiến trúc) và luật gộp hằng `(x ± c1) ± c2` trong `astBin`. Làm trên bản sao trước. Test mới `peep.kpl` (đáp án tính tay). Số lệnh thực thi (15 test, trừ deep, dup): 102 960 → 98 073 (−5%, 0.93 lần máy ảo); `MO_TA_DU_AN.md` thêm mục 9.7, cập nhật 11, 12.1, 12.2. 17/17 OK.
 - **2026-12-27** – Gọn `rvgen`: kiểm tra cả 32 hàm trong `rvgen.h` đều đang được dùng (AST quyết định sinh gì, rvgen lo thanh ghi/frame/gọi/ecall nên không thay được). Bỏ `rvIncrement` (vòng FOR dùng `rvAddImm(1)`), gộp `rvBinarySwapped` vào `rvBinary(op, swapped)`. Mọi `tests/*.s` giống hệt trước, 17/17 OK.
 - **2026-12-27** – Viết `docs/RVGEN.md` và `docs/AST.md` (vai trò, ý tưởng, từng nhóm hàm, ví dụ mã sinh thật). Sửa chú thích lệch của `rvStore` trong `rvgen.h`.
+- **2026-12-27** – "Chỉ dùng `sp` khi thật sự cần": biến trong thanh ghi + frame chỉ khi cần + chỉ cất biến còn sống quanh lời gọi; dịch hai lượt (`main.c`, `rvSetAnalysis`). `LValue` thêm `reg`, `obj`. Bản thử đầu (cất mọi thanh ghi biến) làm calls +7%, example3 +8% → thêm `liveAfter`. Test mới `regvar.kpl` (đáp án từ máy ảo gốc build ở thư mục tạm). Số lệnh thực thi 15 test: 98 073 → 84 235 (−14%, 0.80 lần máy ảo); swap, main example2, hàm lá không còn dùng `sp`. Cập nhật RVGEN.md (viết lại), AST.md (ví dụ), MO_TA_DU_AN.md (8.x, 9.8 mới, 10.1, 11, 12), SINH_MA_RISCV.md (mục 10). 18/18 OK.
+- **2026-12-27** – Viết `docs/QUA_TRINH_CHINH_SUA.md`: nhật ký chi tiết 8 bước chỉnh sửa (AST, lỗi lúc dịch, đo lệnh, ghi trái sang phải, peephole, gọn rvgen, tài liệu, biến trong thanh ghi) kèm bảng số liệu qua từng bước.
+- **2026-12-27** – Bỏ `tests/context.kpl` (+ `.s`, `.out`, `expected_output/context.txt`; còn trong commit `a1d9892`): nó chiếm ~92% số lệnh máy ảo và là test RISC-V thắng đậm nhất, làm tổng "0.80 lần máy ảo" chủ yếu là kết quả của một test. Trên 13 test còn lại: máy ảo 8 364, RISC-V 9 247 (1.11 lần); phần nhiều hơn nằm ở lời gọi (≈17 lệnh RISC-V so với 6 lệnh máy ảo mỗi lời gọi; đếm `CALL` bằng bộ đếm thêm vào `kplrun` ở thư mục tạm). Lưu ý: tổng "15 test" ghi trước đây thực ra là 14 test (15 test có đáp án trừ deep). Cập nhật MO_TA_DU_AN (9.6–9.8, 11, 12.2 viết lại nhận xét), AST.md, RVGEN.md, SINH_MA_RISCV.md, README, QUA_TRINH_CHINH_SUA (bước 9). 17/17 OK.

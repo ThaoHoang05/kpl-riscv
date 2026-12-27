@@ -1,0 +1,62 @@
+(* Bien trong thanh ghi: bien song qua loi goi, bien bi lo ra ngoai, frame chi khi can *)
+PROGRAM REGVAR;
+VAR x : INTEGER; y : INTEGER; i : INTEGER; g : INTEGER; h : INTEGER;
+    a : ARRAY(.5.) OF INTEGER;
+    v1 : INTEGER; v2 : INTEGER; v3 : INTEGER; v4 : INTEGER; v5 : INTEGER;
+    v6 : INTEGER; v7 : INTEGER; v8 : INTEGER; v9 : INTEGER; v10 : INTEGER;
+
+(* la, khong frame: chi dung thanh ghi *)
+FUNCTION SQ(n : INTEGER) : INTEGER;
+  VAR t : INTEGER;
+  BEGIN t := n * n; SQ := t END;
+
+(* doc bien ngoai g: can frame *)
+FUNCTION ADDG(n : INTEGER) : INTEGER;
+  BEGIN ADDG := n + g END;
+
+(* sua bien qua VAR, tham so VAR song qua loi goi *)
+PROCEDURE INC(VAR p : INTEGER; d : INTEGER);
+  BEGIN p := p + SQ(d); p := p + 1 END;
+
+(* thu tuc long sua gia tri tra ve va bien cua ham bao ngoai *)
+FUNCTION OUTER(n : INTEGER) : INTEGER;
+  VAR k : INTEGER;
+  PROCEDURE SETK; BEGIN k := n * 10; OUTER := k + 1 END;
+  BEGIN k := 0; CALL SETK; CALL WRITEI(k) END;
+
+(* de quy, bien cuc bo song qua loi goi *)
+FUNCTION FIB(n : INTEGER) : INTEGER;
+  VAR l : INTEGER; r : INTEGER;
+  BEGIN
+    IF n < 2 THEN FIB := n
+    ELSE BEGIN l := FIB(n - 1); r := FIB(n - 2); FIB := l + r END
+  END;
+
+BEGIN
+  g := 100;
+  x := 3; y := 4;
+  CALL WRITEI(SQ(x) + SQ(y)); CALL WRITELN;              (* 25 *)
+  CALL WRITEI(x + ADDG(y) + y); CALL WRITELN;            (* 3+104+4 = 111 *)
+  CALL INC(x, 5); CALL WRITEI(x); CALL WRITELN;          (* 3+25+1 = 29 *)
+  CALL WRITEI(OUTER(4)); CALL WRITELN;                   (* in 40 roi 41 *)
+  CALL WRITEI(FIB(10)); CALL WRITELN;                    (* 55 *)
+  (* doc truoc loi goi trong vong lap, ghi sau *)
+  x := 1; i := 0; h := 0;
+  WHILE i < 4 DO BEGIN
+    h := h + x; y := SQ(i); x := x + y; i := i + 1
+  END;
+  CALL WRITEI(h); CALL WRITEI(x); CALL WRITELN;          (* h=1+1+2+6=10, x=1+0+1+4+9=15 *)
+  (* bien bi ghi de ngay sau loi goi *)
+  FOR i := 1 TO 3 DO BEGIN x := SQ(i); a(.i.) := x + i END;
+  CALL WRITEI(a(.1.) + a(.2.) + a(.3.)); CALL WRITELN;   (* 2+6+12 = 20 *)
+  (* gan dong thoi xoay vong 3 bien *)
+  x := 1; y := 2; h := 3;
+  x, y, h := y, h, x;
+  CALL WRITEI(x); CALL WRITEI(y); CALL WRITEI(h); CALL WRITELN;   (* 231 *)
+  (* hon 8 bien: phan con lai nam trong bo nho *)
+  v1 := 1; v2 := 2; v3 := 3; v4 := 4; v5 := 5; v6 := 6; v7 := 7; v8 := 8; v9 := 9; v10 := 10;
+  CALL WRITEI(v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10 + SQ(v10)); CALL WRITELN;  (* 155 *)
+  (* dieu kien co loi goi va bien *)
+  IF SQ(x) = x + 2 THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  IF x * x > SQ(y) THEN CALL WRITEI(1) ELSE CALL WRITEI(0)
+END.

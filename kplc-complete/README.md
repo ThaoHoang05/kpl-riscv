@@ -4,6 +4,7 @@
 Chỉ dùng các lệnh trong *RISC-V Instruction Set Summary* (`../docs/`): RV32I, `mul`/`div`, lệnh giả và `ecall`.
 
 - Thiết kế bộ sinh mã, vai trò thanh ghi, cách cất ngữ cảnh: [`../docs/SINH_MA_RISCV.md`](../docs/SINH_MA_RISCV.md)
+- Quá trình chỉnh sửa và tối ưu (từng bước, ý tưởng, cách làm, số liệu): [`../docs/QUA_TRINH_CHINH_SUA.md`](../docs/QUA_TRINH_CHINH_SUA.md)
 - Giải thích chi tiết từng hàm: [`../docs/RVGEN.md`](../docs/RVGEN.md) (bộ sinh hợp ngữ), [`../docs/AST.md`](../docs/AST.md) (cây biểu thức)
 - Tổng quan tập lệnh RISC-V: [`../docs/RISCV_TONG_QUAN.md`](../docs/RISCV_TONG_QUAN.md)
 - `HUONG_DAN.md/.pdf` mô tả bản cũ sinh mã máy ảo ngăn xếp (`kplrun`), giữ lại để tham khảo.
@@ -66,6 +67,7 @@ OK: 12, loi: 0
 | deep | Biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | – |
 | dup | Gán đồng thời có vế trái trùng (ghi trái sang phải, vế sau thắng) | – |
 | peep | Gộp hằng `(x + 1) + 2`, tràn số, kết quả hàm dùng thẳng `a0` | – |
+| regvar | Biến trong thanh ghi: hàm lá không frame, biến bị lộ ra ngoài, biến sống qua lời gọi, hơn 8 biến | – |
 
 ## Cấu trúc mã nguồn
 

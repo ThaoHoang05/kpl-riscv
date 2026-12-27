@@ -2,6 +2,8 @@
 
 Tài liệu này giải thích AST dùng để làm gì, nó nằm ở đâu trong trình biên dịch, ý tưởng thiết kế, và từng hàm làm việc gì. Tầng ngay phía dưới AST là `rvgen`: xem [RVGEN.md](RVGEN.md).
 
+Các ví dụ hợp ngữ dưới đây là mã `kplc` sinh thật. Biến đơn được `rvgen` giữ trong thanh ghi `s4–s11` (RVGEN.md mục 4.12), nên đọc biến không sinh lệnh nào; mảng vẫn nằm trong bộ nhớ (`lw`/`sw`). AST không phụ thuộc vào chuyện đó: nó chỉ gọi `rvLoad`, `rvBinary`…, còn `rvgen` quyết định dùng thanh ghi nào.
+
 ---
 
 ## 1. Vai trò
@@ -121,20 +123,19 @@ Vì gấp hằng diễn ra trước, parser kiểm tra lỗi trên cây đã rú
 
 **Khi sinh mã** (`genBin`): nếu được phép đổi và `need(r) > need(l)` thì tính phải trước, rồi gọi `rvBinary(op, 1)` để `rvgen` vẫn ghép đúng `trái op phải`.
 
-Ví dụ `x := a - (b * (c - d))`:
+Ví dụ `x := a(.1.) - (a(.2.) * (a(.3.) - a(.4.)))` (`a` là mảng, nằm trong bộ nhớ; `x` trong thanh ghi `s11`):
 
 ```asm
-    lw   t0, 24(s0)        # c       nhánh sâu nhất tính trước
-    lw   t1, 28(s0)        # d
-    sub  t0, t0, t1        # c - d
-    lw   t1, 20(s0)        # b
-    mul  t0, t1, t0        # b * (c - d)     rvBinary(op, 1): trái là t1
-    lw   t1, 16(s0)        # a
-    sub  t0, t1, t0        # a - (...)       rvBinary(op, 1)
-    sw   t0, 32(s0)
+    lw   t0, 28(s0)        # a(.3.)   nhánh sâu nhất tính trước
+    lw   t1, 32(s0)        # a(.4.)
+    sub  t0, t0, t1        # a(.3.) - a(.4.)
+    lw   t1, 24(s0)        # a(.2.)
+    mul  t0, t1, t0        # a(.2.) * (...)     rvBinary(op, 1): trái là t1
+    lw   t1, 20(s0)        # a(.1.)
+    sub  s11, t1, t0       # a(.1.) - (...)     rvBinary(op, 1); peephole ghi thẳng vào x
 ```
 
-Chỉ dùng 2 thanh ghi. Tính trái trước như bản cũ thì cần 4 (`a`, `b`, `c` chờ trong lúc nạp `d`). Test `deep.kpl` lồng 30 tầng `x+(x+(…))`: bản cũ báo hết thanh ghi, bản có AST chỉ dùng `t0`, `t1`.
+Chỉ dùng 2 thanh ghi tạm. Tính trái trước như bản cũ thì cần 4 (`a(.1.)`, `a(.2.)`, `a(.3.)` chờ trong lúc nạp `a(.4.)`). Test `deep.kpl` lồng 30 tầng `x+(x+(…))`: bản cũ báo hết thanh ghi, bản có AST chỉ dùng `t0`, `t1`. Từ khi `x` nằm trong thanh ghi (`s11`), chỉ còn dùng `t0`.
 
 ---
 
@@ -160,19 +161,22 @@ canSwap(l, r) = (!l->hasCall && !r->hasCall) || l là hằng || r là hằng
 
 Test `order.kpl` kiểm tra đúng các trường hợp này: hàm sửa biến qua tham số VAR (`BUMP`), hàm sửa biến của chương trình chính (`G`), và lời gọi đứng ở vế trái hoặc vế phải. Kết quả giống hệt bản chưa có AST.
 
-Ví dụ `(x + y) * (x - F(y))`: nhánh phải nặng hơn, nhưng có lời gọi, nên **vẫn tính trái trước**. `x + y` nằm chờ trong `t0`, và `rvgen` cất nó quanh `jal`:
+Ví dụ `(x + y) * (x - F(y))` (`x` trong `s11`, `y` trong `s10`): nhánh phải nặng hơn, nhưng có lời gọi, nên **vẫn tính trái trước**. `x + y` nằm chờ trong `t0`, và `rvgen` cất nó quanh `jal`:
 
 ```asm
-    lw   t0, 16(s0)
-    lw   t1, 20(s0)
-    add  t0, t0, t1        # x + y, tính trước dù nhánh phải nặng hơn
-    lw   t1, 16(s0)        # x
-    lw   a0, 20(s0)        # đối số y
-    addi sp, sp, -8        # cất t0, t1 quanh lời gọi
-    ...
+    add  t0, s11, s10      # x + y, tính trước dù nhánh phải nặng hơn
+    mv   a0, s10           # đối số y
+    addi sp, sp, -12       # cất t0 (x + y), s10 (y còn dùng sau), s11 (x đang chờ phép -)
+    sw   t0, 0(sp)
+    sw   s10, 4(sp)
+    sw   s11, 8(sp)
+    mv   t2, s0
     jal  ra, F_1
-    ...
-    sub  t1, t1, a0
+    lw   t0, 0(sp)
+    lw   s10, 4(sp)
+    lw   s11, 8(sp)
+    addi sp, sp, 12
+    sub  t1, s11, a0       # x - F(y)
     mul  t0, t0, t1
 ```
 
@@ -190,7 +194,7 @@ Ví dụ `(x + y) * (x - F(y))`: nhánh phải nặng hơn, nhưng có lời g�
 | `0 - x` | `neg r, r` | |
 
 Ngoài ra còn ba chỗ hằng không cần thanh ghi riêng:
-- **`astGenOperand`**: hằng 0 thành thanh ghi `zero`, không sinh lệnh (`x := 0` → `sw zero, …`; `IF x = 0` → `bne t0, zero, …`).
+- **`astGenOperand`**: hằng 0 thành thanh ghi `zero`, không sinh lệnh (`x := 0` → `sw zero, …` hoặc `mv s11, zero`; `IF x = 0` → `bne s11, zero, …`).
 - **Chỉ số mảng hằng** (`astGenLValue`): cộng thẳng `chỉ số × 4 × kích thước phần tử` vào offset của `LValue`, nên `a(.3.)` chỉ là `lw t0, 32(s0)`.
 - **Điều kiện hằng** (`astGenCondition`): cả hai vế là hằng thì biết ngay lúc dịch. Điều kiện luôn đúng thì không sinh lệnh nào; luôn sai thì sinh `j` thẳng tới nhãn sai.
 
@@ -201,12 +205,9 @@ Ví dụ `x := 2 * 3 + a * 8 - (b + 0) * 1`:
 - sinh mã: `a * 8` → `slli`, `6 + …` → `addi`.
 
 ```asm
-    lw   t0, 16(s0)        # a
-    slli t0, t0, 3         # a * 8
+    slli t0, s11, 3        # a * 8          (a trong s11)
     addi t0, t0, 6         # 6 + ...
-    lw   t1, 20(s0)        # b
-    sub  t0, t0, t1
-    sw   t0, 32(s0)
+    sub  s7, t0, s10       # ... - b, ghi thẳng vào x (s7)
 ```
 
 ---
@@ -227,10 +228,8 @@ Ví dụ `x := 2 * 3 + a * 8 - (b + 0) * 1`:
 Ví dụ điều kiện `IF x - 1 > y * 4 THEN …`: hai vế đều thành một lệnh số tức thời, và `>` thành `bge` với toán hạng đảo:
 
 ```asm
-    lw   t0, 16(s0)
-    addi t0, t0, -1        # x - 1
-    lw   t1, 20(s0)
-    slli t1, t1, 2         # y * 4
+    addi t0, s11, -1       # x - 1
+    slli t1, s10, 2        # y * 4
     bge  t1, t0, L2        # nhảy khi  y*4 >= x-1, tức khi điều kiện sai
 ```
 
@@ -240,7 +239,7 @@ Ví dụ điều kiện `IF x - 1 > y * 4 THEN …`: hai vế đều thành mộ
 
 `x := a(.i + 1.) * 2 - F(x)` đi qua các bước:
 
-1. `compileAssignSt` gọi `compileLValue(&n)`, dựng `N_VAR x`, rồi `astGenLValue` lấy địa chỉ của `x` (với biến cục bộ: `LValue = (s0, 16)`, chưa sinh lệnh nào). Sau đó `astFree`.
+1. `compileAssignSt` gọi `compileLValue(&n)`, dựng `N_VAR x`, rồi `astGenLValue` lấy chỗ của `x` (biến trong thanh ghi: `LValue.reg = s11`; trong bộ nhớ: `(s0, 16)`). Chưa sinh lệnh nào. Sau đó `astFree`.
 2. `compileExpression(&n)` dựng cả cây vế phải (hình ở mục 2). `i + 1` đã thành `N_BIN` có dạng `addi`; `* 2` có dạng `slli`.
 3. `astGenOperand(n)` duyệt cây và gọi `rvgen`. `F(x)` có lời gọi, nên giữ thứ tự trái trước phải.
 4. `rvStore` / `rvStoreMany` ghi kết quả. Kiểm tra kiểu đã làm xong ở bước 2.
@@ -250,19 +249,19 @@ Ví dụ điều kiện `IF x - 1 > y * 4 THEN …`: hai vế đều thành mộ
 
 ## 9. Kết quả
 
-| Đo trên | Trước AST | Sau AST | Sau AST + peephole (`rvgen`) |
-|---|---:|---:|---:|
-| Số lệnh thực thi, 15 test (trừ `deep`) | 191 802 | 102 960 | **98 073** |
-| `context` (thực thi) | 179 832 | 91 637 | 87 424 |
-| `deep` (lồng 30 tầng) | *hết thanh ghi* | 2 thanh ghi | 2 thanh ghi |
+| Đo trên | Trước AST | Sau AST | + peephole (`rvgen`) | + biến trong thanh ghi (`rvgen`) |
+|---|---:|---:|---:|---:|
+| Số lệnh thực thi, 13 test (như `MO_TA_DU_AN.md` 12.2) | 11 970 | 11 323 | 10 649 | **9 247** |
+| `calls` (thực thi) | 6 132 | 5 865 | 5 505 | 5 202 |
+| `deep` (lồng 30 tầng) | *hết thanh ghi* | 2 thanh ghi tạm | 2 thanh ghi tạm | 1 thanh ghi tạm |
 
-Chi tiết từng test: `MO_TA_DU_AN.md` mục 9.6, 9.7, 12.2.
+Hai cột cuối là tối ưu của `rvgen`, không phải của AST, nhưng chúng dựa vào việc AST đã giảm số thanh ghi tạm: thanh ghi tạm cấp từ đầu bể, nên cuối bể còn chỗ cho 8 biến. Chi tiết từng test: `MO_TA_DU_AN.md` mục 9.6, 9.7, 9.8, 12.2.
 
 ---
 
 ## 10. Giới hạn
 
 - Không loại biểu thức con chung: `n * F(n - 1)` nạp `n` hai lần.
-- Không giữ biến trong thanh ghi giữa các câu lệnh: mỗi câu lệnh nạp lại từ bộ nhớ.
+- Phần tử mảng vẫn được nạp lại từ bộ nhớ ở mỗi lần dùng (biến đơn thì `rvgen` đã giữ trong thanh ghi).
 - `need` không tính tới chi phí cất thanh ghi quanh lời gọi. Nó chỉ tối thiểu số thanh ghi, chưa tối thiểu số lệnh `sw`/`lw` quanh `jal`.
 - Gộp hằng chỉ cho cộng/trừ theo chuỗi bên trái (`(x + 1) + 2`). `1 + (x + 2)` hay `(x * 2) * 3` chưa gộp.

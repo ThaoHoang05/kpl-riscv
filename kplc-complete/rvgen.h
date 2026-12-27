@@ -24,14 +24,18 @@
 #define MAX_PARAMS 7   // doi so truyen qua a0..a6; a7 dung cho ecall va lam thanh ghi nhap
 
 // Vi tri cua mot o nho: dia chi = thanh ghi co so + offset (byte)
+// Vi tri cua mot bien: trong thanh ghi (reg >= 0), hoac o nho co dia chi = base + offset (byte)
 typedef struct {
-  int base;    // -1: s0; >= 0: thanh ghi tam dang giu dia chi co so
+  int reg;     // >= 0: bien nam trong thanh ghi nay; -1: trong bo nho
+  int base;    // -1: s0; >= 0: thanh ghi dang giu dia chi co so
   int offset;
+  Object* obj;
 } LValue;
 
 enum RvBinaryOp { RV_ADD, RV_SUB, RV_MUL, RV_DIV };
 
 void rvInit(void);
+void rvSetAnalysis(int on);   // 1: luot phan tich (thu thong tin bien/pham vi), 0: luot sinh ma
 int rvSave(char* fileName);     // IO_SUCCESS / IO_ERROR
 void rvPrint(FILE* f);
 void rvClean(void);

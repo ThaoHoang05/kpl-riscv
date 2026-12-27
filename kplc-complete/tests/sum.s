@@ -1,33 +1,20 @@
 .text
     j    main
 
-# FUNCTION F
+# FUNCTION F (khong frame)
 F_1:
-    addi sp, sp, -20
-    sw   s0, 4(sp)
-    sw   ra, 8(sp)
-    sw   t2, 12(sp)
-    mv   s0, sp
-    sw   a0, 16(s0)
-    lw   t0, 16(s0)
-    lw   t1, 16(s0)
-    add  t0, t0, t1
-    addi t0, t0, 1
-    sw   t0, 0(s0)
-    lw   a0, 0(s0)
-    lw   ra, 8(s0)
-    addi sp, s0, 20
-    lw   s0, 4(s0)
+    mv   s11, a0
+    add  t0, s11, s11
+    addi s10, t0, 1
+    mv   a0, s10
     ret
 
 # PROGRAM S
 main:
     addi sp, sp, -36
     mv   s0, sp
-    li   t0, 2
-    sw   t0, 16(s0)
-    li   t0, 5
-    sw   t0, 20(s0)
+    li   s11, 2
+    li   s10, 5
     li   t0, 7
     sw   t0, 28(s0)
     li   a0, 6
@@ -36,23 +23,18 @@ main:
     li   a0, 10
     li   a7, 11
     ecall
-    lw   t0, 16(s0)
-    li   t1, 3
-    mul  t0, t0, t1
-    lw   t1, 20(s0)
-    addi t1, t1, -1
+    li   t0, 3
+    mul  t0, s11, t0
+    addi t1, s10, -1
     add  t0, t0, t1
-    lw   t1, 16(s0)
-    neg  t1, t1
+    neg  t1, s11
     add  a0, t0, t1
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    lw   t0, 16(s0)
-    lw   t1, 20(s0)
-    add  t0, t0, t1
+    add  t0, s11, s10
     addi a0, t0, 1
     li   a7, 1
     ecall
@@ -60,13 +42,17 @@ main:
     li   a7, 11
     ecall
     lw   t0, 28(s0)
-    lw   a0, 16(s0)
-    addi sp, sp, -4
+    mv   a0, s11
+    addi sp, sp, -12
     sw   t0, 0(sp)
+    sw   s10, 4(sp)
+    sw   s11, 8(sp)
     mv   t2, s0
     jal  ra, F_1
     lw   t0, 0(sp)
-    addi sp, sp, 4
+    lw   s10, 4(sp)
+    lw   s11, 8(sp)
+    addi sp, sp, 12
     add  t0, t0, a0
     addi a0, t0, 100
     li   a7, 1
@@ -86,9 +72,7 @@ main:
     li   a0, 10
     li   a7, 11
     ecall
-    lw   t0, 16(s0)
-    lw   t1, 20(s0)
-    add  t0, t0, t1
+    add  t0, s11, s10
     li   t1, 7
     bne  t0, t1, L2
     li   a0, 1

@@ -294,7 +294,7 @@ Parser gốc được viết cho máy ngăn xếp: mỗi biểu thức "đẩy" 
 - Toán tử lấy 2 thanh ghi ra, sinh **một lệnh** RISC-V, trả lại thanh ghi thứ hai và đẩy thanh ghi kết quả lên.
 - Khi chạy chương trình, **không còn ngăn xếp toán hạng nào**: mọi giá trị trung gian đều nằm trong thanh ghi.
 
-Ví dụ: `x := (a + b) * c`
+Ví dụ: `x := (a + b) * c` (giả sử các biến nằm trong bộ nhớ; biến đơn giữ trong thanh ghi thì không cần `lw`/`sw`, xem mục 9.8)
 
 | Bước dịch | Lệnh sinh ra | Ngăn xếp thanh ghi (lúc dịch) |
 |---|---|---|
@@ -311,17 +311,17 @@ Ví dụ: `x := (a + b) * c`
 
 | Thanh ghi | Vai trò trong mã kplc |
 |---|---|
-| `sp` | đỉnh stack; trừ đi khi cấp frame hoặc khi cất thanh ghi quanh lời gọi |
-| `s0` (fp) | con trỏ frame của khối đang chạy; mọi biến là `offset(s0)` |
+| `sp` | đỉnh stack; **chỉ dùng khi cần**: cấp frame (nếu khối cần frame) hoặc cất thanh ghi quanh lời gọi (mục 9.8) |
+| `s0` (fp) | con trỏ frame của khối đang chạy; biến nằm trong bộ nhớ là `offset(s0)` |
 | `ra` | địa chỉ trả về (`jal ra, …` / `ret`) |
 | `a0`–`a6` | 7 đối số; `a0` cũng là giá trị trả về và đối số của `ecall` |
 | `a7` | mã dịch vụ `ecall`; thanh ghi nháp khi hằng hoặc offset vượt 12 bit |
 | `t2` | **static link** truyền cho chương trình con được gọi |
-| `t0 t1 t3–t6 s1–s11` | **bể 17 thanh ghi tạm**, cấp lần lượt từ đầu bể nên thường chỉ dùng vài thanh ghi `t` |
+| `t0 t1 t3–t6 s1–s11` | **bể 17 thanh ghi**: thanh ghi tạm cấp từ đầu bể (thường chỉ dùng vài thanh ghi `t`); tối đa 8 biến đơn của khối đang chạy được giữ ở cuối bể, `s11, s10, …, s4` (mục 9.8) |
 
 ### 8.4 Frame (bản ghi hoạt động)
 
-Mỗi lần gọi một khối, một frame được cấp trên **stack thật** (stack mọc xuống). `s0` trỏ vào đầu frame:
+Mỗi lần gọi một khối **cần frame** (mục 9.8), một frame được cấp trên **stack thật** (stack mọc xuống). `s0` trỏ vào đầu frame:
 
 ```
             ┌───────────────────────────┐ ◀── s0 (= sp sau prologue)
@@ -384,12 +384,12 @@ F_1:
 | Ngữ cảnh | Ai cất | Ở đâu |
 |---|---|---|
 | `ra`, `s0` cũ, static link | bên được gọi | `8(s0)`, `4(s0)`, `12(s0)` |
-| Tham số | bên được gọi chép từ `a0..a6` | `16(s0)…` |
-| Thanh ghi tạm đang dùng (kể cả `s1–s11`) | **bên gọi**, chỉ những thanh ghi đang giữ giá trị | đỉnh stack, quanh `jal` |
+| Tham số | bên được gọi chép từ `a0..a6` | thanh ghi biến `s4–s11`, hoặc `16(s0)…` nếu phải nằm trong bộ nhớ |
+| Thanh ghi tạm đang dùng, và thanh ghi biến **còn được đọc sau lời gọi** | **bên gọi** | đỉnh stack, quanh `jal` |
 | `sp` | tự khôi phục bằng `addi sp, s0, 4F` | – |
 
-- **Vì sao phải cất tham số vào frame:** lời gọi tiếp theo sẽ ghi đè `a0..`; mỗi lần đệ quy cần một bản riêng; và chương trình con lồng bên trong đọc tham số của khối ngoài qua bộ nhớ (static link).
-- **Khác với quy ước chuẩn RISC-V:** theo chuẩn, `s*` do bên được gọi cất. kplc coi `s1–s11` cũng là thanh ghi tạm do bên gọi cất. Cách này đơn giản và đúng cho chương trình KPL, vì mỗi lời gọi chỉ cất đúng những thanh ghi đang có giá trị cần giữ.
+- **Tham số nằm ở đâu:** `a0..` bị lời gọi tiếp theo ghi đè, nên tham số được chép sang thanh ghi biến (`s4–s11`). Mỗi lần đệ quy vẫn có bản riêng, vì bên gọi cất thanh ghi biến còn sống quanh `jal`. Tham số bị chương trình con lồng bên trong đọc thì phải nằm trong frame (`16(s0)…`), vì chương trình con đó đọc qua static link.
+- **Khác với quy ước chuẩn RISC-V:** theo chuẩn, `s*` do bên được gọi cất. kplc để **bên gọi** cất mọi thanh ghi (kể cả `s1–s11`). Nhờ vậy chương trình con lá không phải cất gì và không cần frame, và mỗi lời gọi chỉ cất đúng những thanh ghi còn cần giữ.
 
 ### 8.7 Câu lệnh điều khiển
 
@@ -422,9 +422,9 @@ main:  ...
 
 Chương trình con lồng bên trong được dịch xong **trước** thân của khối bao nó, nên mã của mỗi chương trình con nằm liền một khối, không cần lệnh nhảy vượt qua.
 
-### 8.9 Ví dụ đầy đủ: giai thừa (`example2.kpl` → `example2.s`, 54 lệnh)
+### 8.9 Ví dụ đầy đủ: giai thừa (`example2.kpl` → `example2.s`, 42 lệnh)
 
-Hàm `F` (`If n = 0 Then F := 1 Else F := N * F(N - 1)`):
+Hàm `F` (`If n = 0 Then F := 1 Else F := N * F(N - 1)`). Tham số `n` và giá trị trả về `F` đều nằm trong thanh ghi (`s11`, `s10`). `F` có lời gọi (đệ quy) nên vẫn cần frame để cất `ra`:
 
 ```asm
 F_1:
@@ -433,60 +433,48 @@ F_1:
     sw   ra, 8(sp)
     sw   t2, 12(sp)
     mv   s0, sp
-    sw   a0, 16(s0)        # tham số n
-    lw   t0, 16(s0)        # IF n = 0
-    bne  t0, zero, L2      #   sai → nhánh ELSE (so thẳng với thanh ghi zero)
-    li   t0, 1             # F := 1
-    sw   t0, 0(s0)
+    mv   s11, a0           # tham số n giữ trong s11
+    bne  s11, zero, L2     # IF n = 0, sai → nhánh ELSE (so thẳng với zero)
+    li   s10, 1            # F := 1   (giá trị trả về giữ trong s10)
     j    L3
 L2:
-    lw   t0, 16(s0)        # N (đang chờ, phải giữ qua lời gọi)
-    lw   t1, 16(s0)        # N - 1
-    addi t1, t1, -1        # hằng 1 làm số tức thời
-    mv   a0, t1            # đối số
-    addi sp, sp, -4        # cất t0 (giá trị N đang chờ)
-    sw   t0, 0(sp)
+    addi a0, s11, -1       # đối số N - 1, tính thẳng vào a0
+    addi sp, sp, -4        # cất s11: N còn được đọc sau lời gọi
+    sw   s11, 0(sp)        #   (s10 không cất: bị ghi đè ngay sau lời gọi)
     lw   t2, 12(s0)        # static link: F khai báo ở khối ngoài
     jal  ra, F_1           # đệ quy
-    lw   t0, 0(sp)         # nạp lại N
+    lw   s11, 0(sp)
     addi sp, sp, 4
-    mv   t1, a0            # F(N-1)
-    mul  t0, t0, t1        # N * F(N-1)
-    sw   t0, 0(s0)         # F := ...
+    mul  s10, s11, a0      # F := N * F(N-1), dùng thẳng a0
 L3:
-    lw   a0, 0(s0)         # epilogue: trả giá trị
+    mv   a0, s10           # epilogue: trả giá trị
     lw   ra, 8(s0)
     addi sp, s0, 20
     lw   s0, 4(s0)
     ret
 ```
 
-Chương trình chính (`For n := 1 To 7 Do … WriteI(F(n))`):
+Chương trình chính (`For n := 1 To 7 Do … WriteI(F(n))`). Biến `n` nằm trong `s11` nên `main` **không cần frame, không đụng tới `sp`** ngoài lúc cất `s11` quanh lời gọi:
 
 ```asm
 main:
-    addi sp, sp, -20
-    mv   s0, sp
-    li   t0, 1             # n := 1
-    sw   t0, 16(s0)
+    li   s11, 1            # n := 1
 L4:
-    lw   t0, 16(s0)
-    li   t1, 7
-    blt  t1, t0, L5        # thoát khi 7 < n
+    li   t0, 7
+    blt  t0, s11, L5       # thoát khi 7 < n
     li   a0, 10            # WriteLn
     li   a7, 11
     ecall
-    lw   t0, 16(s0)        # F(n)
-    mv   a0, t0
-    mv   t2, s0
+    mv   a0, s11           # F(n)
+    addi sp, sp, -4        # n còn dùng sau lời gọi: cất
+    sw   s11, 0(sp)
+    mv   t2, s0            # static link (main không có frame nên s0 không dùng tới)
     jal  ra, F_1
-    mv   t0, a0
-    mv   a0, t0            # WriteI
-    li   a7, 1
+    lw   s11, 0(sp)
+    addi sp, sp, 4
+    li   a7, 1             # WriteI: kết quả đã nằm sẵn trong a0
     ecall
-    lw   t0, 16(s0)        # n := n + 1
-    addi t0, t0, 1
-    sw   t0, 16(s0)
+    addi s11, s11, 1       # n := n + 1
     j    L4
 L5:
     li   a7, 10
@@ -591,7 +579,6 @@ Test `order.kpl` kiểm tra đúng các trường hợp này, và cho kết qu�
 
 | Test | Trước AST (lệnh) | Sau AST (lệnh) |
 |---|---:|---:|
-| context | 241 | **123** |
 | assign | 96 | 70 |
 | sum | 123 | 104 |
 | calls | 409 | 363 |
@@ -601,7 +588,7 @@ Test `order.kpl` kiểm tra đúng các trường hợp này, và cho kết qu�
 | example2 | 56 | 54 |
 | deep (lồng 30 tầng) | **lỗi**: *out of registers* | 111, chỉ dùng `t0`, `t1` |
 
-Ví dụ trong `context.kpl`, biểu thức `1+(2+(…+(10+m)))`:
+Ví dụ biểu thức `1+(2+(…+(10+m)))` (từ test `context.kpl` cũ, đã bỏ khỏi bộ test, xem mục 12.2):
 
 ```asm
 # Trước AST: 10 hằng nằm chờ trong 10 thanh ghi    # Sau AST: hằng làm số tức thời
@@ -616,7 +603,7 @@ Ví dụ trong `context.kpl`, biểu thức `1+(2+(…+(10+m)))`:
 
 Vì không còn giá trị nào nằm chờ khi gọi `DEEP`, các lệnh cất thanh ghi quanh `jal` cũng biến mất: số lệnh `sw s*` giảm từ 20 xuống 0.
 
-Khi chạy, tổng số lệnh **thực thi** của các test giảm 46% (191 802 → 102 960). Riêng `context` giảm 49%. Số liệu 12.2 là sau cả peephole (mục 9.7).
+Khi chạy, trên 13 test ở mục 12.2, tổng số lệnh **thực thi** giảm 5% (11 970 → 11 323). Test `context` cũ (toàn biểu thức hằng lồng quanh lời gọi) giảm 49% (179 832 → 91 637). Số liệu 12.2 là sau cả peephole (mục 9.7) và biến trong thanh ghi (mục 9.8).
 
 ---
 
@@ -639,12 +626,71 @@ Trên AST thêm một luật gộp hằng: `(x ± c1) ± c2` → `x + (c1 ± c2)
 | calls | 363 | 326 |
 | order | 411 | 379 |
 | example3 | 125 | 116 |
-| context | 123 | 113 |
 | sum | 104 | 95 |
 | assign | 70 | 64 |
 | example2 | 54 | 49 |
 
-Số lệnh thực thi (15 test, không tính deep): 102 960 → **98 073** (−5%).
+Số lệnh thực thi (13 test, như 12.2): 11 323 → **10 649** (−6%).
+
+### 9.8 Biến trong thanh ghi, `sp` chỉ dùng khi cần (`rvgen.c`, hai lượt)
+
+Trước bước này, mọi biến nằm trong frame trên stack, nên mỗi lần đọc là một `lw`, mỗi lần gán là một `sw`, và khối nào cũng cấp frame bằng `sp`. Ngay cả `swap.kpl` (không có chương trình con) cũng phải xin 24 byte stack.
+
+**Ý tưởng:** biến đơn (`INTEGER`, `CHAR`) được giữ trong thanh ghi `s4–s11`, trừ khi nó *bị lộ ra ngoài*:
+- bị chương trình con lồng bên trong truy cập: chương trình con đó đọc qua static link, tức là qua bộ nhớ;
+- bị truyền làm tham số `VAR`: cần có địa chỉ.
+
+Mảng luôn nằm trong bộ nhớ. Mỗi khối giữ tối đa 8 biến trong thanh ghi; nếu có nhiều hơn, phần còn lại nằm trong frame.
+
+**Frame chỉ khi cần.** Khối không còn gì phải nằm trong bộ nhớ thì không cấp frame:
+
+| Khối | Cần frame khi |
+|---|---|
+| chương trình chính | còn biến phải nằm trong bộ nhớ |
+| hàm / thủ tục | còn biến trong bộ nhớ, **hoặc** có chương trình con lồng bên trong, **hoặc** gọi chương trình con khác (phải cất `ra`), **hoặc** truy cập biến của khối ngoài (cần static link trong frame) |
+
+Chương trình con lá (không gọi ai, không truy cập khối ngoài) chỉ còn là một đoạn mã kết thúc bằng `ret`:
+
+```asm
+# FUNCTION SQ(n) : INTEGER;  VAR t;  BEGIN t := n * n; SQ := t END   (test regvar)
+SQ_1:
+    mv   s11, a0
+    mul  s10, s11, s11
+    mv   s9, s10
+    mv   a0, s9
+    ret
+```
+
+**Vì sao cần dịch hai lượt.** Parser dịch một lượt, nên khi gặp biến `x` ở câu lệnh đầu, nó chưa biết câu lệnh sau có truyền `x` làm tham số `VAR` hay không. `main.c` vì vậy gọi `compile` hai lần:
+1. **Lượt 1** (`rvSetAnalysis(1)`): sinh mã như cũ (mọi biến trong bộ nhớ, khối nào cũng có frame) rồi bỏ kết quả, chỉ ghi lại thông tin:
+   - biến nào bị lộ ra ngoài;
+   - khối nào có lời gọi, khối nào truy cập khối ngoài;
+   - một **chuỗi sự kiện**: đọc/ghi biến, lời gọi, nhãn, lệnh nhảy.
+2. **Lượt 2**: sinh mã thật theo thông tin đó.
+
+Lỗi cú pháp và ngữ nghĩa được báo ngay ở lượt 1, như trước. Hai lượt gọi `rvgen` theo cùng một thứ tự, và lượt 2 kiểm tra từng sự kiện khớp với lượt 1; nếu lệch thì báo lỗi nội bộ.
+
+**Chỉ cất biến còn sống quanh lời gọi.** Quy ước của kplc là bên gọi cất thanh ghi. Nếu cất mọi thanh ghi biến ở mọi lời gọi thì các chương trình gọi hàm nhiều lại chậm đi (calls +7%, example3 +8% khi thử). Vì vậy, ở mỗi lời gọi, `rvgen` dò chuỗi sự kiện phía sau và chỉ cất thanh ghi biến khi giá trị của nó còn có thể được đọc:
+- nếu có lần **đọc** biến đó phía sau lời gọi: còn sống;
+- nếu biến bị **ghi đè trên đường thẳng** (chưa qua nhãn hay lệnh nhảy nào) trước lần đọc đầu tiên: đã chết. Ví dụ `F := N * F(N-1)`: `F` bị ghi ngay sau lời gọi;
+- nếu lời gọi nằm trong vòng lặp: lần đọc từ đầu vòng tới lời gọi cũng tính, vì vòng sau sẽ quay lại đó;
+- thanh ghi biến đang nằm trên ngăn xếp thanh ghi (ví dụ `x` trong `x + F(y)`) luôn được cất.
+
+**Gán đồng thời với biến trong thanh ghi.** Giá trị của vế phải có thể chính là thanh ghi của một biến ở vế trái (`a, b := b, a`). `rvStoreMany` chép sang thanh ghi tạm những giá trị sẽ bị một phép ghi trước đó đè lên, nên swap thành đúng 3 lệnh `mv` (mục 10.1).
+
+**Kết quả** (số lệnh thực thi trên RARS):
+
+| Test | Trước (9.7) | Sau | |
+|---|---:|---:|---:|
+| calls | 5 505 | 5 202 | −6% |
+| example3 | 2 175 | 2 134 | −2% |
+| example8 | 1 090 | **341** | **−69%** |
+| example2 | 898 | 775 | −14% |
+| example7 | 100 | 75 | −25% |
+| swap | 21 | 16 | −24% |
+| **13 test** (như 12.2) | 10 649 | **9 247** | **−13%** |
+
+Không test nào chạy chậm đi. Test mới `regvar.kpl` kiểm tra các trường hợp dễ sai: hàm lá không frame, hàm đọc biến ngoài, tham số `VAR` sống qua lời gọi, thủ tục lồng sửa biến và giá trị trả về của hàm bao ngoài, đệ quy, biến đọc trước lời gọi trong vòng lặp, xoay vòng 3 biến bằng gán đồng thời, hơn 8 biến. Đáp án lấy từ máy ảo gốc.
 
 ## 10. Mở rộng ngôn ngữ
 
@@ -663,11 +709,14 @@ a := 10; b := 20;
 a, b := b, a;
 ```
 ```asm
-    lw   t0, 20(s0)        # b
-    lw   t1, 16(s0)        # a
-    sw   t0, 16(s0)        # a := b (cũ)
-    sw   t1, 20(s0)        # b := a (cũ)
+    li   s11, 10           # a := 10   (a, b giữ trong thanh ghi; main không cần frame)
+    li   s10, 20           # b := 20
+    mv   t0, s11           # a, b := b, a: chép a cũ vì phép ghi a := b sẽ đè lên nó
+    mv   s11, s10          # a := b
+    mv   s10, t0           # b := a (cũ)
 ```
+
+Khi biến nằm trong bộ nhớ (ví dụ phần tử mảng), mẫu mã vẫn là nạp hết rồi ghi: `lw t0, …b` · `lw t1, …a` · `sw t0, …a` · `sw t1, …b`.
 
 Test `assign.kpl` kiểm tra: 4 biến cùng lúc, kiểu `CHAR`, phần tử mảng, và hoán đổi hai phần tử mảng.
 
@@ -702,35 +751,25 @@ CALL WRITEI(sum x * 3, y - 1, -x);    (* x = 2, y = 5  →  6 + 4 - 2 = 8 *)
 
 | Test | Kiểm tra gì | Số lệnh RISC-V |
 |---|---|---:|
-| example1 | chương trình rỗng | 5 |
-| example2 | giai thừa, hàm đệ quy | 49 |
-| example3 | tháp Hà Nội (đệ quy, đọc ký tự) | 116 |
-| example5 | khai báo hằng, kiểu, hàm rỗng | 16 |
-| example6 | phạm vi lồng nhau, tham số `VAR` | 41 |
-| example7 | vòng `FOR` | 20 |
-| example8 | mảng 3 chiều, frame > 4 KB (offset vượt 12 bit) | 174 |
-| example9 | hàm/thủ tục lồng nhau, static link, gán giá trị trả về cho hàm bao ngoài | 117 |
-| swap | gán đồng thời `a, b := b, a` | 22 |
-| assign *(tự viết)* | gán đồng thời nhiều biến, CHAR, mảng | 64 |
-| sum *(tự viết)* | biểu thức `SUM`, lồng nhau, trong điều kiện | 95 |
-| calls *(tự viết)* | gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | 326 |
-| context *(tự viết)* | cất ngữ cảnh khi dùng nhiều thanh ghi quanh lời gọi | 113 |
-| order *(tự viết)* | thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo, chỉ số hằng | 379 |
-| deep *(tự viết)* | biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | 109 |
-| dup *(tự viết)* | gán đồng thời có vế trái trùng (`x, x := 1, 2`; `x, y, x := y, x, 9`): ghi trái sang phải | 31 |
-| peep *(tự viết)* | gộp hằng `(x + 1) + 2`, tràn số khi gộp, chỉ số `x + 2 - 1`, kết quả hàm dùng thẳng `a0` | 87 |
+| example1 | chương trình rỗng | 3 |
+| example2 | giai thừa, hàm đệ quy | 42 |
+| example3 | tháp Hà Nội (đệ quy, đọc ký tự) | 111 |
+| example5 | khai báo hằng, kiểu, hàm rỗng | 6 |
+| example6 | phạm vi lồng nhau, tham số `VAR` | 31 |
+| example7 | vòng `FOR` | 14 |
+| example8 | mảng 3 chiều, frame > 4 KB (offset vượt 12 bit) | 70 |
+| example9 | hàm/thủ tục lồng nhau, static link, gán giá trị trả về cho hàm bao ngoài | 99 |
+| swap | gán đồng thời `a, b := b, a` | 17 |
+| assign *(tự viết)* | gán đồng thời nhiều biến, CHAR, mảng | 56 |
+| sum *(tự viết)* | biểu thức `SUM`, lồng nhau, trong điều kiện | 79 |
+| calls *(tự viết)* | gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | 303 |
+| order *(tự viết)* | thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo, chỉ số hằng | 344 |
+| deep *(tự viết)* | biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | 67 |
+| dup *(tự viết)* | gán đồng thời có vế trái trùng (`x, x := 1, 2`; `x, y, x := y, x, 9`): ghi trái sang phải | 26 |
+| peep *(tự viết)* | gộp hằng `(x + 1) + 2`, tràn số khi gộp, chỉ số `x + 2 - 1`, kết quả hàm dùng thẳng `a0` | 74 |
+| regvar *(tự viết)* | biến trong thanh ghi: hàm lá không frame, biến bị lộ ra ngoài, biến sống qua lời gọi, gán đồng thời xoay vòng, hơn 8 biến | 448 |
 
-**Test cất ngữ cảnh (`context.kpl`)**:
-
-```pascal
-x := 100+(200+(300+(...(1000+(DEEP(3) - DEEP(3)))...)));   (* 10 giá trị đang chờ khi gọi DEEP *)
-```
-
-- `DEEP` đệ quy và gọi hàm lồng `LEAF`; cả hai đều tính biểu thức lồng 10 tầng.
-- Ở bản trước AST, mã sinh ra dùng tới `s1`–`s7`, và một lời gọi phải cất **11 thanh ghi**. Đây là kiểm tra khắt khe cho cơ chế cất ngữ cảnh.
-- Sau khi có AST, các hằng thành số tức thời nên không còn giá trị nào chờ qua lời gọi (241 → 123 lệnh), nhưng kết quả vẫn đúng.
-- Kết quả `5500` và `336`, đúng với máy ảo.
-- Thêm kiểm tra `sp − s0` ở cuối chương trình, sau 200 vòng lặp với hàng nghìn lời gọi: kết quả bằng `0`, tức là stack được trả lại đúng sau mọi lời gọi.
+**Test `context.kpl` đã bỏ.** Test này được viết để ép cơ chế cất ngữ cảnh: 10 giá trị nằm chờ quanh mỗi lời gọi đệ quy, 200 vòng lặp, khoảng 2 800 lời gọi. Ở bản trước AST nó dùng tới `s1–s7` và kiểm tra được `sp − s0 = 0` sau mọi lời gọi (SINH_MA_RISCV.md mục 4.3). Nhưng nó chiếm khoảng 90% tổng số lệnh thực thi, nên làm lệch phép so sánh với máy ảo (mục 12.2). Vì vậy nó được bỏ khỏi bộ test; file vẫn còn trong lịch sử git (commit `a1d9892`). Việc cất ngữ cảnh vẫn được `calls`, `regvar`, `example2`, `example3` kiểm tra.
 
 ---
 
@@ -742,14 +781,14 @@ x := 100+(200+(300+(...(1000+(DEEP(3) - DEEP(3)))...)));   (* 10 giá trị đan
 
 | Chương trình | Máy ảo (lệnh) | RISC-V (lệnh) |
 |---|---:|---:|
-| example1 | 3 | 5 |
-| example2 | 49 | 49 |
-| example3 | 128 | 116 |
-| example5 | 6 | 16 |
-| example6 | 26 | 41 |
-| example7 | 25 | 20 |
-| example8 | 176 | 174 |
-| example9 | 104 | 117 |
+| example1 | 3 | 3 |
+| example2 | 49 | 42 |
+| example3 | 128 | 111 |
+| example5 | 6 | 6 |
+| example6 | 26 | 31 |
+| example7 | 25 | 14 |
+| example8 | 176 | 70 |
+| example9 | 104 | 99 |
 
 **Nhận xét**
 - Số lệnh **xấp xỉ nhau**, nhưng mỗi lệnh máy ảo là một thao tác phức tạp mà trình thông dịch phải mô phỏng (`CALL` tự dựng cả frame). Mỗi lệnh RISC-V là **một lệnh máy thật**, chạy trực tiếp trên phần cứng hoặc RARS.
@@ -762,41 +801,70 @@ x := 100+(200+(300+(...(1000+(DEEP(3) - DEEP(3)))...)));   (* 10 giá trị đan
 
 | Bản | Cách đếm |
 |---|---|
-| RISC-V hiện tại (AST + peephole) | RARS, tuỳ chọn `ic`: `make bench` |
+| RISC-V hiện tại (AST + peephole + biến trong thanh ghi) | RARS, tuỳ chọn `ic`: `make bench` |
 | RISC-V trước AST (commit `6b4b63a`) | như trên, build lại trong thư mục tạm |
 | Máy ảo gốc | bản gốc, thêm biến đếm vào vòng lặp thực thi của `kplrun` (`interpreter/VM_duongnn.c`) |
 
 | Test | Máy ảo | RISC-V trước AST | RISC-V hiện tại | Hiện tại so với trước AST | Hiện tại / máy ảo |
 |---|---:|---:|---:|---:|---:|
-| context | 97 245 | 179 832 | 87 424 | −51% | 0.90 |
-| calls | 3 972 | 6 132 | 5 505 | −10% | 1.39 |
-| example3 | 1 748 | 2 479 | 2 175 | −12% | 1.24 |
-| example8 | 841 | 1 148 | 1 090 | −5% | 1.30 |
-| example2 | 692 | 1 038 | 898 | −13% | 1.30 |
-| order | 549 | 602 | 488 | −19% | 0.89 |
-| example9 | 180 | 178 | 170 | −4% | 0.94 |
-| assign | 120 | 95 | 63 | −34% | 0.53 |
-| deep | 119 | *không dịch được* | 108 | – | 0.91 |
-| example7 | 118 | 107 | 100 | −7% | 0.85 |
-| sum | 86 | 118 | 91 | −23% | 1.06 |
-| example6 | 26 | 42 | 40 | −5% | 1.54 |
-| swap | 26 | 23 | 21 | −9% | 0.81 |
-| example1, example5 | 3 | 4 | 4 | 0% | 1.33 |
-| **Tổng** (không tính deep) | **105 609** | **191 802** | **98 073** | **−49%** | **0.93** |
+| calls | 3 972 | 6 132 | 5 202 | −15% | 1.31 |
+| example3 | 1 748 | 2 479 | 2 134 | −14% | 1.22 |
+| example8 | 841 | 1 148 | 341 | −70% | 0.41 |
+| example2 | 692 | 1 038 | 775 | −25% | 1.12 |
+| order | 549 | 602 | 420 | −30% | 0.77 |
+| example9 | 180 | 178 | 120 | −33% | 0.67 |
+| assign | 120 | 95 | 55 | −42% | 0.46 |
+| deep | 119 | *không dịch được* | 66 | – | 0.55 |
+| example7 | 118 | 107 | 75 | −30% | 0.64 |
+| sum | 86 | 118 | 75 | −36% | 0.87 |
+| example6 | 26 | 42 | 30 | −29% | 1.15 |
+| swap | 26 | 23 | 16 | −30% | 0.62 |
+| example1, example5 | 3 | 4 | 2 | −50% | 0.67 |
+| **Tổng 13 test** (không tính deep) | **8 364** | **11 970** | **9 247** | **−23%** | **1.11** |
 
-Tổng bị `context` chi phối (khoảng 90% số lệnh).
+Bảng không có `dup`, `peep`, `regvar` (viết sau khi đo máy ảo) và `context` (đã bỏ, xem dưới).
+
+**Vì sao bỏ `context` và vì sao tổng 13 test lại nhiều hơn máy ảo**
+
+Trước đây bảng có thêm `context`, và tổng 14 test cho RISC-V **0.80 lần** máy ảo (84 235 / 105 609). Nhưng riêng `context` đã chiếm 97 245 trên 105 609 lệnh máy ảo (92%), và đó lại là test RISC-V thắng đậm nhất (0.77): toàn biểu thức hằng lồng, mà AST biến thành `addi`. Con số 0.80 vì vậy chủ yếu là kết quả của **một test**. Bỏ `context` đi, 13 test còn lại cho kết quả ngược lại: RISC-V **1.11 lần** máy ảo.
+
+Tách 13 test theo số lời gọi chương trình con (đếm lệnh `CALL` trên máy ảo):
+
+| Nhóm | Test | Số lời gọi | Máy ảo | RISC-V | RISC-V / máy ảo |
+|---|---|---:|---:|---:|---:|
+| gọi nhiều | calls, example3, example2, example6 | 235 + 53 + 35 + 2 | 6 438 | 8 141 | **1.26** |
+| gọi ít / không gọi | 9 test còn lại | ≤ 5 mỗi test | 1 926 | 1 106 | **0.57** |
+
+Phần RISC-V nhiều hơn **đều nằm ở lời gọi**. Một lời gọi của hàm đệ quy `FIB` (calls.kpl) tốn:
+
+| | Máy ảo | RISC-V |
+|---|---|---|
+| bên gọi | `INT 4` (chỗ cho RV/DL/RA/SL), `DCT 5`, `CALL` | `addi sp` · `sw` (cất giá trị còn sống) · `lw t2` (static link) · `jal` · `lw` · `addi sp` |
+| bên được gọi | `J` (vào thân), `INT 5` (cấp frame), …, `EF` | `addi sp` · `sw s0` · `sw ra` · `sw t2` · `mv s0, sp` · `mv s11, a0` (tham số), …, `mv a0, s10` · `lw ra` · `addi sp` · `lw s0` · `ret` |
+| **tổng phần gọi** | **6 lệnh** | **≈ 17 lệnh** |
+
+Lý do:
+- Lệnh `CALL`/`EF` của máy ảo là **lệnh vĩ mô**: một lệnh tự cất dynamic link, địa chỉ trả về, static link và dựng frame. RISC-V phải làm từng việc bằng một `sw`/`lw` riêng.
+- Giá trị đang chờ (ví dụ `N` trong `N * F(N-1)`) nằm sẵn trên ngăn xếp của máy ảo, không tốn gì. Ở RISC-V nó nằm trong thanh ghi, nên phải cất và nạp quanh `jal` (2 lệnh + 2 lệnh `addi sp`).
+- Tham số và giá trị trả về phải đi qua `a0` (`mv` vào, `mv` ra).
+
+Ngược lại, ở phần không phải lời gọi, RISC-V ít lệnh hơn nhiều:
+- `i := i + 1` là 1 lệnh (`addi s11, s11, 1`), máy ảo cần 5 (`LA`, `LV`, `LC`, `AD`, `ST`);
+- `IF n < 2` là 2 lệnh (`li`, `bge`), máy ảo cần 4 (`LV`, `LC`, `LT`, `FJ`).
 
 **Nhận xét**
-- **AST làm chương trình chạy nhanh hơn.** Đây là so sánh công bằng: cùng máy RISC-V, cùng đơn vị lệnh. Tổng số lệnh thực thi giảm 49% (AST −46%, peephole mục 9.7 thêm −5%), và không test nào chạy chậm đi.
-  - Ở `context` (−51%), các hằng thành `addi`, nên không còn giá trị nào nằm chờ khi gọi hàm, và các lệnh cất/nạp thanh ghi quanh `jal` biến mất khỏi mỗi lời gọi.
-  - Chương trình chỉ có biến và vòng lặp đơn giản (example6, example7, swap) AST không giảm được; peephole bớt được vài lệnh `mv` (−5% đến −9%).
-- **So với máy ảo, số lệnh xấp xỉ bằng nhau (0.93 lần):**
-  - RISC-V **ít hơn** ở biểu thức, gán và vòng lặp (assign 0.53, swap 0.81, example7 0.85), nhờ lệnh nhánh gộp so sánh và hằng làm số tức thời.
-  - RISC-V **nhiều hơn** ở chương trình gọi hàm nhiều (example6 1.54, calls 1.39, example2 1.30). Theo ước tính từ mã sinh ra, một lời gọi RISC-V tốn khoảng 15 lệnh (đưa đối số vào, `jal`, prologue cất `s0`/`ra`/static link, epilogue). Máy ảo làm việc đó gọn trong vài lệnh `INT`/`CALL`/`EP`/`EF`.
-- **Nhưng hai đơn vị lệnh khác nhau.** Mỗi lệnh RISC-V là **một lệnh máy**, chạy thẳng trên CPU RISC-V. Mỗi lệnh máy ảo do chương trình C `kplrun` thông dịch: mỗi vòng lặp phải kiểm tra `debugMode`, chọn nhánh `switch`, gọi `checkStack()` và tăng `pc`; riêng `CALL` còn tự dựng cả frame. Vì vậy mỗi lệnh máy ảo tốn **nhiều** lệnh x86 thật.
+- **Các tối ưu làm chương trình chạy nhanh hơn**, và không test nào chậm đi. Đây là so sánh công bằng: cùng máy RISC-V, cùng đơn vị lệnh. Trên 13 test: 11 970 → 9 247 (−23%). Gồm AST −5%, peephole (mục 9.7) −6%, biến trong thanh ghi (mục 9.8) −13%.
+  - Chương trình có vòng lặp và biến (example8, example7, swap, assign) giảm 30% đến 70%, chủ yếu nhờ biến trong thanh ghi.
+  - Chương trình gọi hàm nhiều giảm ít hơn (calls −15%, example3 −14%), vì phần lớn chi phí nằm ở khung lời gọi.
+- **So với máy ảo, RISC-V ít lệnh hơn ở biểu thức, gán, vòng lặp** (example8 0.41, assign 0.46, swap 0.62, example7 0.64), **nhưng nhiều hơn ở lời gọi** (calls 1.31, example3 1.22, example6 1.15, example2 1.12). Trên 13 test, tổng nhiều hơn 11%.
+- **Hai đơn vị lệnh khác nhau.** Mỗi lệnh RISC-V là **một lệnh máy**, chạy thẳng trên CPU RISC-V. Mỗi lệnh máy ảo do chương trình C `kplrun` thông dịch: mỗi vòng lặp phải kiểm tra `debugMode`, chọn nhánh `switch`, gọi `checkStack()` và tăng `pc`; riêng `CALL` còn tự dựng cả frame. Vì vậy một lệnh máy ảo tốn **nhiều** lệnh x86 thật. So số lệnh như bảng trên là so **có lợi cho máy ảo**.
   - *Chưa đo:* máy dùng để làm đề tài không có `valgrind`/`perf`, nên chưa có số lệnh x86 thật của `kplrun`. Đây là lập luận, chưa phải số đo.
+- **Hướng giảm chi phí lời gọi:**
+  - bỏ `sw t2` / `lw t2` khi chương trình con được gọi không dùng static link;
+  - hàm lá đọc biến ngoài dùng thẳng `t2` thay vì cấp frame;
+  - để bên được gọi cất các `s*` nó dùng (quy ước chuẩn), thay vì bên gọi cất.
 
-**Kết luận:** sau AST và peephole, số lệnh thực thi giảm 49%. So với máy ảo, số lệnh gần bằng nhau, nhưng mỗi lệnh RISC-V chạy thẳng trên phần cứng, còn mỗi lệnh máy ảo phải qua một trình thông dịch.
+**Kết luận:** sau AST, peephole và biến trong thanh ghi, số lệnh thực thi trên 13 test giảm 23%. So với máy ảo: RISC-V ít lệnh hơn rõ rệt ở tính toán và vòng lặp, nhiều hơn ở lời gọi chương trình con, tổng nhiều hơn 11%. Nhưng mỗi lệnh RISC-V chạy thẳng trên phần cứng, còn mỗi lệnh máy ảo phải qua một trình thông dịch.
 
 ---
 
@@ -833,7 +901,7 @@ kplc sinh các lệnh giả `mv`, `li`, `neg`, `j`, `ret`. Trình hợp dịch t
 - Chia cho 0:
   - chia cho **biến** bằng 0 không báo lỗi lúc chạy: RISC-V trả về −1, trong khi máy ảo báo `Divide by zero`;
   - chia cho **hằng** 0 thì báo lỗi ngay lúc dịch.
-- Mọi biến vẫn nằm trong bộ nhớ, chưa cấp phát thanh ghi cho biến.
+- Chỉ biến đơn không bị lộ ra ngoài được giữ trong thanh ghi (tối đa 8 mỗi khối); mảng và biến bị chương trình con lồng truy cập hoặc truyền `VAR` vẫn nằm trong bộ nhớ. Chưa có loại biểu thức con chung hay lan truyền bản sao (`mv s9, s10` thừa trong `SQ`).
 - kplc dùng quy ước cất thanh ghi riêng, nên code C chuẩn không gọi an toàn vào hàm do kplc sinh.
 
 **Đã làm nhờ AST** (mục 9):
@@ -871,7 +939,7 @@ kplc sinh các lệnh giả `mv`, `li`, `neg`, `j`, `ret`. Trình hợp dịch t
 
 - Đã xây dựng **bộ sinh mã RISC-V RV32IM hoàn chỉnh** cho KPL, thay cho máy ảo ngăn xếp. Mã sinh ra là hợp ngữ thật, chạy trên RARS và xem được mã máy.
 - Thiết kế **"ngăn xếp thanh ghi lúc dịch"** cho phép giữ nguyên cấu trúc parser đệ quy xuống của bản gốc, mà vẫn sinh mã dùng thanh ghi đúng kiểu RISC.
-- **Cây cú pháp cho biểu thức** cho phép gấp hằng, dùng số tức thời và đánh số Sethi–Ullman, mà vẫn giữ đúng thứ tự tính khi có hiệu ứng phụ. Mã ngắn hơn tới 49% (context), biểu thức lồng bao sâu cũng không hết thanh ghi.
+- **Cây cú pháp cho biểu thức** cho phép gấp hằng, dùng số tức thời và đánh số Sethi–Ullman, mà vẫn giữ đúng thứ tự tính khi có hiệu ứng phụ. Mã ngắn hơn, và biểu thức lồng bao sâu cũng không hết thanh ghi.
 - Xử lý đầy đủ các điểm khó của ngôn ngữ có chương trình con lồng nhau:
   - static link;
   - tham số `VAR`;

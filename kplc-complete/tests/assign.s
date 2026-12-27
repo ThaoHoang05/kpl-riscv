@@ -5,51 +5,43 @@
 main:
     addi sp, sp, -44
     mv   s0, sp
-    li   t0, 1
-    sw   t0, 16(s0)
-    li   t0, 2
-    sw   t0, 20(s0)
-    li   t0, 3
-    sw   t0, 24(s0)
-    li   t0, 113
-    sw   t0, 28(s0)
-    lw   t0, 24(s0)
-    lw   t1, 16(s0)
-    lw   t3, 20(s0)
-    addi t3, t3, 10
-    li   t4, 107
-    sw   t0, 16(s0)
-    sw   t1, 20(s0)
-    sw   t3, 24(s0)
-    sw   t4, 28(s0)
-    lw   t0, 16(s0)
-    slli t0, t0, 1
-    lw   t1, 20(s0)
+    li   s11, 1
+    li   s10, 2
+    li   s9, 3
+    li   s8, 113
+    addi t0, s10, 10
+    li   t1, 107
+    mv   t3, s11
+    mv   s11, s9
+    mv   s10, t3
+    mv   s9, t0
+    mv   s8, t1
+    slli t0, s11, 1
     sw   t0, 32(s0)
-    sw   t1, 36(s0)
+    sw   s10, 36(s0)
     lw   t0, 36(s0)
     lw   t1, 32(s0)
     sw   t0, 32(s0)
     sw   t1, 36(s0)
-    lw   a0, 16(s0)
+    mv   a0, s11
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    lw   a0, 20(s0)
+    mv   a0, s10
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    lw   a0, 24(s0)
+    mv   a0, s9
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    lw   a0, 28(s0)
+    mv   a0, s8
     li   a7, 11
     ecall
     li   a0, 10
