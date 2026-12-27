@@ -54,6 +54,10 @@ void rvFreeLValue(LValue* lv);
 
 void rvPushConst(int value);
 void rvBinary(enum RvBinaryOp op);
+void rvBinarySwapped(enum RvBinaryOp op);   // toan hang trai o dinh, toan hang phai ben duoi
+void rvPushZero(void);            // day thanh ghi zero (chi dung lam toan hang doc)
+void rvAddImm(int value);         // dinh += value
+void rvShiftLeft(int bits);       // dinh <<= bits
 void rvNeg(void);
 void rvIncrement(void);
 void rvJumpIfFalse(TokenType comparator, int label);  // lay 2 gia tri, nhay neu so sanh sai

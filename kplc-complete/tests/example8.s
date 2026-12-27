@@ -18,41 +18,35 @@ main:
     ecall
     mv   t0, a0
     sw   t0, 24(s0)
-    li   t0, 0
     li   a7, 4028
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L1:
     li   a7, 4028
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 20(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L2
-    li   t0, 0
     li   a7, 4032
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L3:
     li   a7, 4032
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 16(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L4
-    li   t0, 0
     li   a7, 4036
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L5:
     li   a7, 4036
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 24(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L6
     li   a7, 4028
     add  a7, a7, s0
@@ -102,68 +96,61 @@ L4:
     sw   t0, 0(a7)
     j    L1
 L2:
-    li   t0, 0
     li   a7, 4040
     add  a7, a7, s0
-    sw   t0, 0(a7)
-    li   t0, 0
+    sw   zero, 0(a7)
     li   a7, 4028
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L7:
     li   a7, 4028
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 20(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L8
-    li   t0, 0
     li   a7, 4032
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L9:
     li   a7, 4032
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 16(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L10
-    li   t0, 0
     li   a7, 4036
     add  a7, a7, s0
-    sw   t0, 0(a7)
+    sw   zero, 0(a7)
 L11:
     li   a7, 4036
     add  a7, a7, s0
     lw   t0, 0(a7)
     lw   t1, 24(s0)
-    li   t3, 1
-    sub  t1, t1, t3
+    addi t1, t1, -1
     blt  t1, t0, L12
-    li   a7, 4040
-    add  a7, a7, s0
-    lw   t0, 0(a7)
     li   a7, 4028
     add  a7, a7, s0
-    lw   t1, 0(a7)
+    lw   t0, 0(a7)
     li   a7, 400
-    mul  t1, t1, a7
-    add  t1, s0, t1
+    mul  t0, t0, a7
+    add  t0, s0, t0
     li   a7, 4032
     add  a7, a7, s0
-    lw   t3, 0(a7)
+    lw   t1, 0(a7)
     li   a7, 40
-    mul  t3, t3, a7
-    add  t1, t1, t3
+    mul  t1, t1, a7
+    add  t0, t0, t1
     li   a7, 4036
     add  a7, a7, s0
-    lw   t3, 0(a7)
-    slli t3, t3, 2
-    add  t1, t1, t3
-    lw   t1, 28(t1)
+    lw   t1, 0(a7)
+    slli t1, t1, 2
     add  t0, t0, t1
+    lw   t0, 28(t0)
+    li   a7, 4040
+    add  a7, a7, s0
+    lw   t1, 0(a7)
+    add  t0, t1, t0
     li   a7, 4040
     add  a7, a7, s0
     sw   t0, 0(a7)

@@ -4,11 +4,14 @@ Tài liệu này mô tả cách `kplc` (thư mục `kplc-complete/`) dịch KPL 
 vai trò thanh ghi, frame, cách gọi chương trình con và cất ngữ cảnh, mã cho từng câu lệnh.
 Phần cuối đánh giá lệnh giả (`mv`, `li`…) so với lệnh cơ sở, kèm số đo trên RARS.
 
-Mã nguồn: `rvgen.c` / `rvgen.h` (sinh mã), `parser.c` (gọi các hàm `rvXxx` trong lúc phân tích cú pháp).
+Mã nguồn: `rvgen.c` / `rvgen.h` (sinh lệnh), `ast.c` / `ast.h` (cây biểu thức, tối ưu, sinh mã từ cây), `parser.c` (dựng cây cho biểu thức, gọi `rvXxx` / `astGenXxx` cho câu lệnh).
 
 ## 1. Tổng thể
 
-- **Một lượt:** parser vừa phân tích cú pháp, vừa kiểm tra ngữ nghĩa, vừa sinh mã. Hợp ngữ được ghi vào bộ đệm và chỉ ghi ra file khi dịch xong không có lỗi.
+- **Câu lệnh một lượt, biểu thức qua AST:** parser vừa phân tích cú pháp, vừa kiểm tra ngữ nghĩa.
+  - Câu lệnh được sinh mã ngay.
+  - Biểu thức được dựng thành cây, sau đó mới sinh mã từ cây (mục 8).
+  - Hợp ngữ được ghi vào bộ đệm và chỉ ghi ra file khi dịch xong không có lỗi.
 - **Biểu thức nằm trong thanh ghi.** Mỗi hàm sinh mã của biểu thức đẩy *thanh ghi* chứa kết quả lên một "ngăn xếp thanh ghi" tồn tại lúc dịch. Toán tử lấy hai thanh ghi ra, sinh một lệnh (`add t0, t0, t1`) rồi đẩy lại một thanh ghi. Lúc chạy không có ngăn xếp toán hạng nào.
 - **Biến nằm trong bộ nhớ**, trong frame của khối khai báo nó, trên stack thật của RISC-V.
 - **Bố cục file `.s`:**
@@ -146,6 +149,8 @@ x := 100+(200+(300+(...(1000+DEEP(3) - DEEP(3))...)));   (* 10 giá trị đang 
     ...
 ```
 
+(Đoạn mã trên và các con số dưới đây đo trên bản **trước** khi có AST. Sau khi có AST, các hằng trở thành số tức thời (`addi`), nên không còn giá trị nào nằm chờ qua lời gọi: 241 → 123 lệnh, 0 thanh ghi `s*`. Test vẫn giữ để kiểm tra kết quả.)
+
 Kết quả:
 - In ra `5500` và `336`, đúng với giá trị tính tay và với máy ảo gốc (có trong `make test`).
 - Chèn thêm `sub a0, sp, s0` + in ra ở cuối `main`, sau 200 vòng lặp với hàng nghìn lời gọi: kết quả `0`, nghĩa là mọi lời gọi trả lại stack đúng bằng phần đã lấy.
@@ -173,6 +178,10 @@ Với chương trình KPL (chỉ gọi lẫn nhau), cách của kplc đúng và 
 | `SUM e1, …, en` | `<e1>` · `<e2>` · `add` · … |
 | `-e` | `<e>` · `neg t0, t0` |
 | `a op b` (`+ - * /`) | `add` / `sub` / `mul` / `div` |
+| `a ± hằng` (12 bit), `hằng + a` | `addi` |
+| `a * 2^k`, `2^k * a` | `slli` |
+| `0 - a` | `neg` |
+| biểu thức hằng | gấp lúc dịch, `li` một lần |
 | `IF c THEN S1 ELSE S2` | `<nhánh khi c sai> Lelse` · S1 · `j Lend` · `Lelse:` S2 · `Lend:` |
 | `WHILE c DO S` | `Lbeg:` · `<nhánh khi c sai> Lend` · S · `j Lbeg` · `Lend:` |
 | `FOR v := e1 TO e2 DO S` | `v := e1` · `Lbeg:` · `lw v` · `<e2>` · `blt e2, v, Lend` · S · `lw v` · `addi 1` · `sw v` · `j Lbeg` · `Lend:` (địa chỉ `v` tính một lần, `e2` tính lại mỗi vòng như bản máy ảo) |
@@ -203,7 +212,7 @@ kplc sinh các lệnh giả (bảng B.7): `mv`, `li`, `neg`, `j`, `ret`. Lệnh 
 
 ### 6.1 Đo trên RARS
 
-Mình viết một script đổi mọi lệnh giả trong file `.s` sang lệnh cơ sở theo cột 2, rồi dùng RARS để (1) xuất mã máy của đoạn `.text` (`a dump .text HexText`) và (2) đếm số lệnh thực thi (`ic`):
+(Đo trên bản trước khi có AST.) Mình viết một script đổi mọi lệnh giả trong file `.s` sang lệnh cơ sở theo cột 2, rồi dùng RARS để (1) xuất mã máy của đoạn `.text` (`a dump .text HexText`) và (2) đếm số lệnh thực thi (`ic`):
 
 | Chương trình | Dòng lệnh trong `.s` (giả / cơ sở) | Mã máy (word) | Word khác nhau | Lệnh thực thi (giả / cơ sở) |
 |---|---|---|---|---|
@@ -218,11 +227,12 @@ Mình viết một script đổi mọi lệnh giả trong file `.s` sang lệnh 
 
 - **Về hiệu năng: lệnh giả không tốn thêm gì.** Chúng chỉ là cách viết tắt; mã máy sinh ra giống hệt (hoặc tương đương 1:1) lệnh cơ sở.
 - **Về sự cần thiết:** lệnh giả giúp mã dễ đọc (`mv s0, sp` rõ nghĩa hơn `addi s0, sp, 0`), và `li` tự xử lý hằng 32 bit: tự tách phần cao/thấp, kể cả trường hợp bit 11 của phần thấp bằng 1 phải cộng 1 vào phần cao. Bộ sinh mã vì thế không phải tự làm việc đó. Không dùng lệnh giả thì mã chạy y hệt, chỉ khó đọc hơn.
-- **Hiệu năng thật nằm ở chỗ khác:** số lệnh *thực thi*. Một vài chỗ mã kplc hiện tại còn dư (chưa tối ưu):
+- **Hiệu năng thật nằm ở chỗ khác:** số lệnh *thực thi*. Bảng dưới là những chỗ mã kplc còn dư. Hai dòng đầu đã được tối ưu nhờ AST (mục 8):
 
   | Hiện tại | Có thể thay bằng | Tiết kiệm |
   |---|---|---|
-  | `li t1, 1` · `sub t0, t0, t1` | `addi t0, t0, -1` | 1 lệnh |
+  | ~~`li t1, 1` · `sub t0, t0, t1`~~ | `addi t0, t0, -1` (**đã làm**) | 1 lệnh |
+  | ~~`li t1, 0` · `bne t0, t1, L`~~ | `bne t0, zero, L` (**đã làm**) | 1 lệnh |
   | `sw t0, 16(s0)` · `lw t0, 16(s0)` (gán rồi đọc ngay) | bỏ `lw` | 1 lệnh truy cập bộ nhớ |
   | `lw t0, …` · `mv a0, t0` | `lw a0, …` | 1 lệnh |
   | Biến luôn nằm trong bộ nhớ | Giữ biến hay dùng trong thanh ghi `s*` | nhiều `lw`/`sw` |
@@ -232,8 +242,24 @@ Mình viết một script đổi mọi lệnh giả trong file `.s` sang lệnh 
 ## 7. Giới hạn
 
 - Tối đa 7 tham số (`a0`–`a6`; `a7` dành cho `ecall` và làm thanh ghi nháp).
-- Tối đa 17 thanh ghi tạm cùng sống; tối đa 64 biến trong một lệnh gán đồng thời.
+- Tối đa 17 thanh ghi tạm cùng sống. Nhờ Sethi–Ullman, lồng sâu kiểu `1+(2+(…))` chỉ cần 2 thanh ghi. Tối đa 64 biến trong một lệnh gán đồng thời.
 - Lệnh rẽ nhánh nhảy được ±4 KiB: thân `IF`/`WHILE`/`FOR` quá dài thì RARS báo lỗi khi assemble.
-- Chia cho 0: RISC-V không báo lỗi, `div` trả về −1 (máy ảo cũ báo `Divide by zero`).
+- Chia cho **biến** bằng 0: RISC-V không báo lỗi, `div` trả về −1 (máy ảo cũ báo `Divide by zero`). Chia cho **hằng** 0 thì báo lỗi lúc dịch (`Division by constant zero.`).
+- Chỉ số mảng là hằng `< 0` hoặc `> n` báo lỗi lúc dịch. Chỉ số là biến thì không kiểm tra, giống máy ảo.
 - RARS đọc mỗi `READI`/`READC` một dòng; `READC` cần dòng đúng 1 ký tự.
 - Code viết theo quy ước chuẩn (ví dụ C) không gọi an toàn vào hàm do kplc sinh (xem 4.4).
+
+## 8. Cây cú pháp cho biểu thức (`ast.c`)
+
+Parser không sinh mã cho biểu thức ngay, mà dựng một cây gồm các nút `N_CONST`, `N_VAR` (kèm chỉ số mảng), `N_NEG`, `N_BIN`, `N_CALL`. Câu lệnh chứa biểu thức gọi `astGenExpr` / `astGenOperand`. Hàm này duyệt cây, sinh lệnh, và đẩy **đúng một thanh ghi** kết quả lên ngăn xếp thanh ghi (mục 1). Nhờ vậy phần câu lệnh và `rvgen` giữ nguyên cách làm cũ.
+
+| Bước | Nội dung |
+|---|---|
+| Dựng cây | gấp hằng ngay khi tạo nút; bỏ `x + 0`, `x * 1`…; không gấp `x / 0` (báo lỗi lúc dịch) và `INT_MIN / -1` |
+| Đánh số | mỗi nút có `need` (Sethi–Ullman) và `hasCall` (cây con có lời gọi hàm) |
+| Chọn lệnh | hằng nhỏ thành `addi`; nhân lũy thừa 2 thành `slli`; `0 - x` thành `neg`; hằng 0 khi đọc thành `zero`; chỉ số mảng hằng cộng vào offset; điều kiện hằng bỏ nhánh |
+| Thứ tự tính | nhánh có `need` lớn hơn được tính trước (`rvBinarySwapped`, hoặc đảo toán tử so sánh). **Chỉ đổi thứ tự khi cả hai nhánh không có lời gọi hàm, hoặc một nhánh là hằng**, để giữ thứ tự trái → phải của máy ảo khi hàm có hiệu ứng phụ (tham số `VAR`, biến ngoài, `READI`) |
+
+Kết quả: `context` 241 → 123 lệnh, `assign` 96 → 70, `sum` 123 → 104, `calls` 409 → 363. Test `deep.kpl` có biểu thức lồng 30 tầng: bản trước báo hết thanh ghi, bản này chỉ dùng `t0`, `t1`. Test `order.kpl` kiểm tra thứ tự tính khi có hiệu ứng phụ.
+
+Mô tả chi tiết kèm ví dụ cây và bảng `need`: `docs/MO_TA_DU_AN.md`, mục 9.

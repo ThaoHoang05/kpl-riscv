@@ -18,7 +18,7 @@ Cập nhật mục **Nhật ký** mỗi khi có thay đổi đáng kể.
 - Bản máy ảo gốc (đã bỏ khỏi build, file vẫn còn trên đĩa): `codegen.c/h`, `instructions.c/h`, `interpreter/`, `tests/expected/` (mã máy ảo chuẩn), `kplrun`.
   Bản gốc nguyên vẹn: `C:\Users\HP\Downloads\kplc-complete (1)\kplc-complete`.
 - `~/CTD/riscv/kplc-complete` là một lần thử RISC-V cũ. Người dùng yêu cầu **không dùng/không tham khảo** bản đó.
-- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả).
+- Tài liệu: `kplc-complete/README.md` (build/chạy/test), `docs/SINH_MA_RISCV.md` (thiết kế sinh mã, thanh ghi, cất ngữ cảnh, đánh giá lệnh giả, AST), `docs/MO_TA_DU_AN.md` (mô tả chi tiết toàn dự án để làm slide báo cáo).
   `HUONG_DAN.md/.pdf` vẫn là hướng dẫn bản máy ảo (chỉ thêm ghi chú đầu file ở bản `.md`; máy không có `pandoc` nên `.pdf` chưa tạo lại).
 
 ## Lệnh thường dùng (trong `kplc-complete/`)
@@ -38,10 +38,14 @@ make run F=tests/example2.kpl         # dịch ra out.s và chạy bằng RARS
 
 ## Kiến trúc kplc
 
-Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống, gọi luôn kiểm tra ngữ nghĩa và sinh mã) → `symtab/semantics` → `rvgen` (sinh hợp ngữ vào bộ đệm, ghi file khi dịch xong).
+Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống, gọi luôn kiểm tra ngữ nghĩa và sinh mã) → `symtab/semantics` → `ast` (cây biểu thức) → `rvgen` (sinh hợp ngữ vào bộ đệm, ghi file khi dịch xong).
 
-- **Biểu thức:** mỗi hàm sinh mã đẩy thanh ghi chứa kết quả lên "ngăn xếp thanh ghi" lúc dịch (`push`/`pop` trong `rvgen.c`); toán tử lấy 2 thanh ghi, đẩy lại 1.
-  Bể thanh ghi tạm: `t0 t1 t3–t6 s1–s11` (17). Hết thanh ghi → lỗi `Expression too complex`.
+- **AST cho biểu thức (`ast.c/h`, từ 2026-12-27):** các hàm `compileExpression/Term/Factor/LValue/Indexes/Arguments` dựng cây `Node` (N_CONST, N_VAR, N_NEG, N_BIN, N_CALL), không sinh mã. Câu lệnh vẫn một lượt: gọi `astGenExpr`/`astGenOperand` (đẩy đúng 1 thanh ghi), `astGenLValue`, `astGenCall`, `astGenCondition`, rồi `astFree`.
+  - Gấp hằng lúc dựng cây (không gấp `/0`, `INT_MIN/-1`); bỏ `x+0`, `x*1`…; hằng làm số tức thời (`addi`, `slli`, `neg`, `zero`); chỉ số mảng hằng cộng thẳng vào offset; điều kiện hằng bỏ nhánh.
+  - Sethi–Ullman (`need`): nhánh cần nhiều thanh ghi hơn tính trước. **Chỉ đổi thứ tự khi hai nhánh đều không có `N_CALL` (kể cả READI/READC) hoặc một nhánh là hằng** — giữ thứ tự trái → phải của máy ảo khi có hiệu ứng phụ.
+
+- **Biểu thức (tầng rvgen):** mỗi hàm sinh mã đẩy thanh ghi chứa kết quả lên "ngăn xếp thanh ghi" lúc dịch (`push`/`pop` trong `rvgen.c`); toán tử lấy 2 thanh ghi, đẩy lại 1.
+  Bể thanh ghi tạm: `t0 t1 t3–t6 s1–s11` (17). Hết thanh ghi → lỗi `Expression too complex` (với AST hầu như không gặp: lồng 30 tầng chỉ dùng 2 thanh ghi). `REG_ZERO` (-2) = thanh ghi `zero`, chỉ dùng làm toán hạng đọc.
 - **Thanh ghi dành riêng:** `s0` = fp, `sp`, `ra`; `a0–a6` đối số (tối đa 7 tham số), `a0` giá trị trả về; `t2` static link khi gọi; `a7` mã `ecall` và thanh ghi nháp cho số tức thời > 12 bit.
 - **Frame** (stack thật, mọc xuống; `s0` trỏ đầu frame): `0` giá trị trả về, `4` s0 cũ, `8` ra, `12` static link, từ `16` tham số rồi biến. Offset byte = `4 × localOffset` của symtab (không sửa symtab).
 - **LValue** = (thanh ghi cơ sở, offset). Biến ở phạm vi ngoài: đi theo static link `lw r, 12(r)`. Tham số `VAR`: ô nhớ chứa địa chỉ biến thật. Mảng: `địa chỉ += chỉ số × 4 × kích thước phần tử` (`slli` nếu lũy thừa 2, không thì `mul`).
@@ -59,15 +63,15 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
    - `SUM` nuốt mọi dấu phẩy phía sau: trong đối số / gán đồng thời phải viết `(SUM a, b)`.
    - Dấu trừ một ngôi của KPL áp dụng cho cả biểu thức: `- a + 8` = `-(a + 8)`.
 
-## Trạng thái hiện tại (2026-12-12)
+## Trạng thái hiện tại (2026-12-27)
 
-- Build không warning. `make test`: 13/13 OK trên RARS (assign, calls, context, example1–3, 5–9, sum, swap); example4 SKIP.
+- Build không warning. `make test`: 15/15 OK trên RARS (assign, calls, context, deep, example1–3, 5–9, order, sum, swap); example4 SKIP.
 - Giới hạn đã biết: tối đa 7 tham số; 17 thanh ghi tạm; lệnh nhánh chỉ nhảy ±4 KiB (thân IF/WHILE quá dài → RARS báo lỗi khi assemble);
-  chia cho 0 không báo lỗi (RISC-V trả −1, máy ảo cũ báo `Divide by zero`). Chưa tối ưu (mọi biến nằm trong bộ nhớ).
+  chia cho **biến** bằng 0 không báo lỗi (RISC-V trả −1, máy ảo cũ báo `Divide by zero`); chia cho **hằng** 0 và chỉ số mảng hằng `< 0` hoặc `> n` báo lỗi lúc dịch (`ERR_DIVISION_BY_ZERO`, `ERR_INDEX_OUT_OF_RANGE`; chỉ bắt `> n` vì bài mẫu dùng cả 0..n−1 lẫn 1..n). Mọi biến vẫn nằm trong bộ nhớ (chưa cấp phát thanh ghi cho biến).
 
 ## Vệ sinh repo
 
-- `kplc-complete/` chưa được commit (git chỉ có "Initial commit").
+- Đã commit (2026-12-18, "Hoan thanh phan code"), kể cả file sinh ra (`.o`, `kplc`, `tests/*.s`, `tests/*.out`) và `*:Zone.Identifier`.
 - File rác từ Windows: `*:Zone.Identifier`, `.o`, `kplc`, `kplrun`, `swap.bin`, `tests/result2.bin`. `make test` tạo `tests/*.s`, `tests/*.out`.
   Nên thêm `.gitignore` (`*.o`, `*:Zone.Identifier`, `kplc`, `kplrun`, `*.bin`, `tests/*.s`, `tests/*.out`, `out.s`) trước khi commit.
 
@@ -81,3 +85,7 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 - **2026-12-12** – Kiểm tra cất ngữ cảnh (test mới `tests/context.kpl`: dùng tới `s1–s7` quanh lời gọi; `sp − s0 = 0` sau hàng nghìn lời gọi).
   Đo lệnh giả so với lệnh cơ sở trên RARS: số lệnh máy và số lệnh thực thi bằng nhau; chỉ `mv` mã hoá khác (RARS: `add rd, x0, rs`).
   Cập nhật `README.md`, viết `docs/SINH_MA_RISCV.md`, thay mục 9 của `docs/RISCV_TONG_QUAN.md`, thêm ghi chú đầu `HUONG_DAN.md`.
+- **2026-12-27** – Thêm AST cho biểu thức (`ast.c/h`), Sethi–Ullman, gấp hằng, số tức thời; parser dựng cây thay vì sinh mã ngay; `rvgen` thêm `rvBinarySwapped`, `rvPushZero`, `rvAddImm`, `rvShiftLeft`. Làm và test trên bản sao trước rồi mới chép vào repo.
+  Test mới `order.kpl` (thứ tự tính có hiệu ứng phụ, gấp hằng, so sánh đảo; đáp án = bản cũ không AST trên RARS) và `deep.kpl` (lồng 30 tầng: bản cũ báo hết thanh ghi; đáp án tính tay). Số lệnh: context 241→123, assign 96→70, calls 409→363, sum 123→104, example8 188→175.
+- **2026-12-27** – Lỗi lúc dịch mới: `ERR_DIVISION_BY_ZERO` (chia cho hằng 0, kiểm tra sau khi gấp hằng, trong `compileTerm2`) và `ERR_INDEX_OUT_OF_RANGE` (chỉ số hằng `< 0` hoặc `> n`, trong `compileIndexes`); kiểm tra tay vì `make test` chỉ chạy chương trình hợp lệ.
+  Cập nhật `docs/SINH_MA_RISCV.md` (mục 8 mới: AST) và `docs/MO_TA_DU_AN.md` (mục 9 mới: AST, đánh số lại mục 10–16, số liệu mới).

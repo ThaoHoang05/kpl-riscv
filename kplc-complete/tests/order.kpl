@@ -1,0 +1,38 @@
+(* Thu tu tinh co hieu ung phu, gap hang, so tuc thoi, so sanh dao, mang *)
+PROGRAM ORD;
+CONST K = 5; BIG = 100000;
+VAR x : INTEGER; y : INTEGER; i : INTEGER; a : ARRAY(.4.) OF INTEGER;
+    m : ARRAY(.3.) OF ARRAY(.3.) OF INTEGER;
+FUNCTION BUMP(VAR v : INTEGER) : INTEGER;
+  BEGIN v := v + 10; BUMP := v END;
+FUNCTION G : INTEGER;
+  BEGIN x := x * 2; G := 1 END;
+BEGIN
+  x := 1;
+  y := x + BUMP(x);              CALL WRITEI(y); CALL WRITELN;   (* 1 + 11 = 12 *)
+  y := BUMP(x) - x;              CALL WRITEI(y); CALL WRITELN;   (* 21 - 21 = 0 *)
+  x := 3; y := x * (x + G);    CALL WRITEI(y); CALL WRITELN;   (* 3 * (6+1) = 21 *)
+  x := 3; y := (x + G) * x;    CALL WRITEI(y); CALL WRITELN;   (* 7 * 6 = 42 *)
+  y := 2 * 3 + 4 * K - 100 / 7;  CALL WRITEI(y); CALL WRITELN;   (* 6+20-14 = 12 *)
+  y := - 7 / 2;                  CALL WRITEI(y); CALL WRITELN;   (* -(7/2) = -3 *)
+  x := 9; y := 0 - x;            CALL WRITEI(y); CALL WRITELN;
+  y := x - 3000 + BIG - x * 8 + x * 1 + 0 * x; CALL WRITEI(y); CALL WRITELN;
+  y := 10 - (x - (x - (x - 1))); CALL WRITEI(y); CALL WRITELN;
+  y := (x + 1) - ((x + 2) * (x + 3) - (x + 4) * x); CALL WRITEI(y); CALL WRITELN;
+  y := (x + 1) / ((x - 7) * (x - 8)); CALL WRITEI(y); CALL WRITELN;
+  FOR i := 0 TO 3 DO a(.i.) := i * i;
+  a(.2.) := a(.1.) + a(.3.);     CALL WRITEI(a(.2.)); CALL WRITELN;
+  m(.1.)(.2.) := 7; i := 1;
+  CALL WRITEI(m(.i.)(.i + 1.) + m(.1.)(.2.)); CALL WRITELN;
+  IF 3 < 2 THEN CALL WRITEI(111) ELSE CALL WRITEI(222); CALL WRITELN;
+  IF x * x > x + 1 THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  IF 0 = x - 9 THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  IF x + 1 <= (x + 2) * (x + 3) THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  IF (x + 2) * (x + 3) < x + 1 THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  IF x >= 0 THEN CALL WRITEI(1) ELSE CALL WRITEI(0);
+  CALL WRITELN;
+  x := 0; WHILE x < 5 DO x := x + 1; CALL WRITEI(x); CALL WRITELN;
+  x, y := y, x;                  CALL WRITEI(x); CALL WRITEI(y); CALL WRITELN;
+  x := 0; y := SUM x, 0, 1 + G, x; CALL WRITEI(y); CALL WRITELN;
+  CALL WRITEC('Z')
+END.

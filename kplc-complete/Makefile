@@ -1,7 +1,7 @@
 CFLAGS = -c -Wall
 CC = gcc
 
-OBJS = main.o parser.o scanner.o reader.o charcode.o token.o error.o symtab.o semantics.o debug.o rvgen.o
+OBJS = main.o parser.o scanner.o reader.o charcode.o token.o error.o symtab.o semantics.o debug.o rvgen.o ast.o
 
 # RARS de chay file .s. Mac dinh dung Java cai tren Windows, goi tu WSL.
 # Doi khi can, vd:  make test JAVA=java RARS=~/rars1_6.jar

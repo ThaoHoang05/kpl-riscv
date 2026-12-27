@@ -13,6 +13,7 @@
 #include "error.h"
 #include "debug.h"
 #include "rvgen.h"
+#include "ast.h"
 
 #define MAX_LVALUES 64   // so bien toi da ben trai mot lenh gan
 
@@ -400,7 +401,9 @@ void compileStatement(void) {
   }
 }
 
-Type* compileLValue(LValue* lv) {
+// Ve trai: dung nut N_VAR (bien, phan tu mang, tham so, gia tri tra ve ham).
+// Noi goi tu sinh ma bang astGenLValue.
+Type* compileLValue(Node** out) {
   Object* var;
   Type* varType = NULL;
 
@@ -410,20 +413,20 @@ Type* compileLValue(LValue* lv) {
 
   switch (var->kind) {
   case OBJ_VARIABLE:
-    rvLValueOf(var, lv);
+    *out = astVar(var);
 
     if (var->varAttrs->type->typeClass == TP_ARRAY) {
-      varType = compileIndexes(var->varAttrs->type, lv);
+      varType = compileIndexes(var->varAttrs->type, *out);
     }
     else
       varType = var->varAttrs->type;
     break;
   case OBJ_PARAMETER:
-    rvLValueOf(var, lv);
+    *out = astVar(var);
     varType = var->paramAttrs->type;
     break;
   case OBJ_FUNCTION:
-    rvLValueOf(var, lv);
+    *out = astVar(var);
     varType = var->funcAttrs->returnType;
     break;
   default: 
@@ -440,24 +443,31 @@ void compileAssignSt(void) {
   LValue lvs[MAX_LVALUES];
   Type* lhsTypes[MAX_LVALUES];
   Type* rhsType;
+  Node* n;
   int lhsCount = 0;
   int rhsCount = 0;
   int i;
 
-  lhsTypes[lhsCount] = compileLValue(&lvs[lhsCount]);
+  lhsTypes[lhsCount] = compileLValue(&n);
+  astGenLValue(n, &lvs[lhsCount]);
+  astFree(n);
   lhsCount++;
   while (lookAhead->tokenType == SB_COMMA) {
     eat(SB_COMMA);
     if (lhsCount >= MAX_LVALUES)
       error(ERR_TOO_MANY_LVALUES, currentToken->lineNo, currentToken->colNo);
-    lhsTypes[lhsCount] = compileLValue(&lvs[lhsCount]);
+    lhsTypes[lhsCount] = compileLValue(&n);
+    astGenLValue(n, &lvs[lhsCount]);
+    astFree(n);
     lhsCount++;
   }
 
   eat(SB_ASSIGN);
 
-  rhsType = compileExpression();
+  rhsType = compileExpression(&n);
   checkTypeEquality(lhsTypes[rhsCount], rhsType);
+  astGenOperand(n);
+  astFree(n);
   rhsCount++;
 
   while (lookAhead->tokenType == SB_COMMA) {
@@ -465,8 +475,10 @@ void compileAssignSt(void) {
     if (rhsCount >= lhsCount) {
       error(ERR_INVALID_STATEMENT, currentToken->lineNo, currentToken->colNo);
     }
-    rhsType = compileExpression();
+    rhsType = compileExpression(&n);
     checkTypeEquality(lhsTypes[rhsCount], rhsType);
+    astGenOperand(n);
+    astFree(n);
     rhsCount++;
   }
 
@@ -483,21 +495,17 @@ void compileAssignSt(void) {
 
 void compileCallSt(void) {
   Object* proc;
+  Node* call;
 
   eat(KW_CALL);
   eat(TK_IDENT);
 
   proc = checkDeclaredProcedure(currentToken->string);
 
-  compileArguments(proc->procAttrs->paramList);
-  if (proc == writeiProcedure)
-    rvWriteI();
-  else if (proc == writecProcedure)
-    rvWriteC();
-  else if (proc == writelnProcedure)
-    rvWriteLn();
-  else
-    rvCall(proc, proc->procAttrs->paramCount);
+  call = astCall(proc);
+  compileArguments(proc->procAttrs->paramList, call);
+  astGenCall(call);
+  astFree(call);
 }
 
 void compileGroupSt(void) {
@@ -545,24 +553,31 @@ void compileForSt(void) {
   int beginLabel = rvNewLabel();
   int endLabel = rvNewLabel();
   LValue lv;
+  Node* n;
   Type* varType;
   Type *type;
 
   eat(KW_FOR);
 
-  varType = compileLValue(&lv);
+  varType = compileLValue(&n);
+  astGenLValue(n, &lv);
+  astFree(n);
   eat(SB_ASSIGN);
 
-  type = compileExpression();
+  type = compileExpression(&n);
   checkTypeEquality(varType, type);
+  astGenOperand(n);
+  astFree(n);
   rvStore(&lv);
 
   rvLabel(beginLabel);
   eat(KW_TO);
 
   rvLoad(&lv);
-  type = compileExpression();
+  type = compileExpression(&n);
   checkTypeEquality(varType, type);
+  astGenOperand(n);
+  astFree(n);
   rvJumpIfFalse(SB_LE, endLabel);
 
   eat(KW_DO);
@@ -576,22 +591,24 @@ void compileForSt(void) {
   rvFreeLValue(&lv);
 }
 
-void compileArgument(Object* param) {
+// Them doi so vao nut goi 'call'
+void compileArgument(Object* param, Node* call) {
   Type* type;
+  Node* arg;
 
   if (param->paramAttrs->kind == PARAM_VALUE) {
-    type = compileExpression();
+    type = compileExpression(&arg);
     checkTypeEquality(type, param->paramAttrs->type);
+    astAddKid(call, arg, 0);
   } else {
     // tham so VAR: truyen dia chi
-    LValue lv;
-    type = compileLValue(&lv);
+    type = compileLValue(&arg);
     checkTypeEquality(type, param->paramAttrs->type);
-    rvPushAddress(&lv);
+    astAddKid(call, arg, 1);
   }
 }
 
-void compileArguments(ObjectNode* paramList) {
+void compileArguments(ObjectNode* paramList, Node* call) {
   ObjectNode* node = paramList;
 
   switch (lookAhead->tokenType) {
@@ -599,14 +616,14 @@ void compileArguments(ObjectNode* paramList) {
     eat(SB_LPAR);
     if (node == NULL)
       error(ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, currentToken->lineNo, currentToken->colNo);
-    compileArgument(node->object);
+    compileArgument(node->object, call);
     node = node->next;
 
     while (lookAhead->tokenType == SB_COMMA) {
       eat(SB_COMMA);
       if (node == NULL)
 	error(ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, currentToken->lineNo, currentToken->colNo);
-      compileArgument(node->object);
+      compileArgument(node->object, call);
       node = node->next;
     }
 
@@ -645,8 +662,10 @@ void compileCondition(int falseLabel) {
   Type* type1;
   Type* type2;
   TokenType op;
+  Node* left;
+  Node* right;
 
-  type1 = compileExpression();
+  type1 = compileExpression(&left);
   checkBasicType(type1);
 
   op = lookAhead->tokenType;
@@ -673,67 +692,71 @@ void compileCondition(int falseLabel) {
     error(ERR_INVALID_COMPARATOR, lookAhead->lineNo, lookAhead->colNo);
   }
 
-  type2 = compileExpression();
+  type2 = compileExpression(&right);
   checkTypeEquality(type1,type2);
 
-  rvJumpIfFalse(op, falseLabel);
+  astGenCondition(left, op, right, falseLabel);
+  astFree(left);
+  astFree(right);
 }
 
-Type* compileExpression(void) {
+// Cac ham bieu thuc dung cay vao *out (khong sinh ma)
+Type* compileExpression(Node** out) {
   Type* type;
   
   switch (lookAhead->tokenType) {
   case SB_PLUS:
     eat(SB_PLUS);
-    type = compileExpression2();
+    type = compileExpression2(out);
     checkIntType(type);
     break;
   case SB_MINUS:
     eat(SB_MINUS);
-    type = compileExpression2();
+    type = compileExpression2(out);
     checkIntType(type);
-    rvNeg();
+    *out = astNeg(*out);
     break;
   default:
-    type = compileExpression2();
+    type = compileExpression2(out);
   }
   return type;
 }
 
-Type* compileExpression2(void) {
+Type* compileExpression2(Node** out) {
   Type* type;
 
-  type = compileTerm();
-  type = compileExpression3(type);
+  type = compileTerm(out);
+  type = compileExpression3(type, out);
 
   return type;
 }
 
-
-Type* compileExpression3(Type* argType1) {
+// *acc: cay cua phan da doc ben trai; ket qua gan lai vao *acc
+Type* compileExpression3(Type* argType1, Node** acc) {
   Type* argType2;
   Type* resultType = NULL;
+  Node* right;
 
   switch (lookAhead->tokenType) {
   case SB_PLUS:
     eat(SB_PLUS);
     checkIntType(argType1);
-    argType2 = compileTerm();
+    argType2 = compileTerm(&right);
     checkIntType(argType2);
 
-    rvBinary(RV_ADD);
+    *acc = astBin(RV_ADD, *acc, right);
 
-    resultType = compileExpression3(argType1);
+    resultType = compileExpression3(argType1, acc);
     break;
   case SB_MINUS:
     eat(SB_MINUS);
     checkIntType(argType1);
-    argType2 = compileTerm();
+    argType2 = compileTerm(&right);
     checkIntType(argType2);
 
-    rvBinary(RV_SUB);
+    *acc = astBin(RV_SUB, *acc, right);
 
-    resultType = compileExpression3(argType1);
+    resultType = compileExpression3(argType1, acc);
     break;
     // check the FOLLOW set
   case KW_TO:
@@ -759,38 +782,41 @@ Type* compileExpression3(Type* argType1) {
   return resultType;
 }
 
-Type* compileTerm(void) {
+Type* compileTerm(Node** out) {
   Type* type;
-  type = compileFactor();
-  type = compileTerm2(type);
+  type = compileFactor(out);
+  type = compileTerm2(type, out);
 
   return type;
 }
 
-Type* compileTerm2(Type* argType1) {
+Type* compileTerm2(Type* argType1, Node** acc) {
   Type* argType2;
   Type* resultType = NULL;
+  Node* right;
 
   switch (lookAhead->tokenType) {
   case SB_TIMES:
     eat(SB_TIMES);
     checkIntType(argType1);
-    argType2 = compileFactor();
+    argType2 = compileFactor(&right);
     checkIntType(argType2);
 
-    rvBinary(RV_MUL);
+    *acc = astBin(RV_MUL, *acc, right);
 
-    resultType = compileTerm2(argType1);
+    resultType = compileTerm2(argType1, acc);
     break;
   case SB_SLASH:
     eat(SB_SLASH);
     checkIntType(argType1);
-    argType2 = compileFactor();
+    argType2 = compileFactor(&right);
     checkIntType(argType2);
+    if (right->kind == N_CONST && right->value == 0)   // sau khi gap hang: x / (2 - 2) cung bi bat
+      error(ERR_DIVISION_BY_ZERO, currentToken->lineNo, currentToken->colNo);
 
-    rvBinary(RV_DIV);
+    *acc = astBin(RV_DIV, *acc, right);
 
-    resultType = compileTerm2(argType1);
+    resultType = compileTerm2(argType1, acc);
     break;
     // check the FOLLOW set
   case SB_PLUS:
@@ -818,33 +844,34 @@ Type* compileTerm2(Type* argType1) {
   return resultType;
 }
 
-Type* compileFactor(void) {
+Type* compileFactor(Node** out) {
   Type* type = NULL;
   Object* obj;
-  LValue lv;
+  Node* e;
 
   switch (lookAhead->tokenType) {
   case KW_SUM:
+    // SUM e1, e2, ..., en  ->  cay ((e1 + e2) + ...) + en
     eat(KW_SUM);
-    type = compileExpression();
+    type = compileExpression(out);
     checkIntType(type);
     while (lookAhead->tokenType == SB_COMMA) {
       eat(SB_COMMA);
-      type = compileExpression();
+      type = compileExpression(&e);
       checkIntType(type);
-      rvBinary(RV_ADD);
+      *out = astBin(RV_ADD, *out, e);
     }
     type = intType;
     break;
   case TK_NUMBER:
     eat(TK_NUMBER);
     type = intType;
-    rvPushConst(currentToken->value);
+    *out = astConst(currentToken->value);
     break;
   case TK_CHAR:
     eat(TK_CHAR);
     type = charType;
-    rvPushConst(currentToken->value);
+    *out = astConst(currentToken->value);
     break;
   case TK_IDENT:
     eat(TK_IDENT);
@@ -855,37 +882,30 @@ Type* compileFactor(void) {
       switch (obj->constAttrs->value->type) {
       case TP_INT:
 	type = intType;
-	rvPushConst(obj->constAttrs->value->intValue);
+	*out = astConst(obj->constAttrs->value->intValue);
 	break;
       case TP_CHAR:
 	type = charType;
-	rvPushConst(obj->constAttrs->value->charValue);
+	*out = astConst(obj->constAttrs->value->charValue);
 	break;
       default:
 	break;
       }
       break;
     case OBJ_VARIABLE:
-      rvLValueOf(obj, &lv);
+      *out = astVar(obj);
       if (obj->varAttrs->type->typeClass == TP_ARRAY)
-	type = compileIndexes(obj->varAttrs->type, &lv);
+	type = compileIndexes(obj->varAttrs->type, *out);
       else
 	type = obj->varAttrs->type;
-      rvLoadFree(&lv);
       break;
     case OBJ_PARAMETER:
       type = obj->paramAttrs->type;
-      rvLValueOf(obj, &lv);   // tham so VAR: rvLValueOf da lay dia chi bien that
-      rvLoadFree(&lv);
+      *out = astVar(obj);   // tham so VAR: rvLValueOf lay dia chi bien that khi sinh ma
       break;
     case OBJ_FUNCTION:
-      compileArguments(obj->funcAttrs->paramList);
-      if (obj == readiFunction)
-	rvReadI();
-      else if (obj == readcFunction)
-	rvReadC();
-      else
-	rvCall(obj, obj->funcAttrs->paramCount);
+      *out = astCall(obj);
+      compileArguments(obj->funcAttrs->paramList, *out);
       type = obj->funcAttrs->returnType;
       break;
     default: 
@@ -895,7 +915,7 @@ Type* compileFactor(void) {
     break;
   case SB_LPAR:
     eat(SB_LPAR);
-    type = compileExpression();
+    type = compileExpression(out);
     eat(SB_RPAR);
     break;
   default:
@@ -905,18 +925,21 @@ Type* compileFactor(void) {
   return type;
 }
 
-// Moi chi so: dia chi += chi so * kich thuoc phan tu
-Type* compileIndexes(Type* arrayType, LValue* lv) {
+// Moi chi so thanh mot con cua nut bien (kem kich thuoc phan tu)
+Type* compileIndexes(Type* arrayType, Node* var) {
   Type* type;
+  Node* idx;
 
-  
   while (lookAhead->tokenType == SB_LSEL) {
     eat(SB_LSEL);
-    type = compileExpression();
+    type = compileExpression(&idx);
     checkIntType(type);
     checkArrayType(arrayType);
+    // Bai mau dung ca chi so 0..n-1 lan 1..n, nen chi bat chi so hang chac chan sai
+    if (idx->kind == N_CONST && (idx->value < 0 || idx->value > arrayType->arraySize))
+      error(ERR_INDEX_OUT_OF_RANGE, currentToken->lineNo, currentToken->colNo);
 
-    rvIndex(lv, sizeOfType(arrayType->elementType));
+    astAddKid(var, idx, sizeOfType(arrayType->elementType));
 
     arrayType = arrayType->elementType;
     eat(SB_RSEL);

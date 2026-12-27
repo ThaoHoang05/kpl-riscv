@@ -69,7 +69,11 @@ static int used[POOL_SIZE];
 static int regStack[POOL_SIZE];
 static int regTop = 0;
 
+#define REG_S0   (-1)   // co so la s0 (LValue.base)
+#define REG_ZERO (-2)   // hang 0 chi de doc: thanh ghi zero
+
 static const char* R(int r) {
+  if (r == REG_ZERO) return "zero";
   return r < 0 ? "s0" : POOL[r];
 }
 
@@ -359,13 +363,40 @@ void rvPushConst(int value) {
   push(r);
 }
 
+static const char* OP_NAMES[] = { "add", "sub", "mul", "div" };
+
 void rvBinary(enum RvBinaryOp op) {
-  static const char* NAMES[] = { "add", "sub", "mul", "div" };
   int b = pop();
   int a = pop();
 
-  emit("%-4s %s, %s, %s", NAMES[op], R(a), R(a), R(b));
+  emit("%-4s %s, %s, %s", OP_NAMES[op], R(a), R(a), R(b));
   freeReg(b);
+  push(a);
+}
+
+// Nhu rvBinary nhung toan hang trai nam tren dinh (cay da tinh nhanh phai truoc)
+void rvBinarySwapped(enum RvBinaryOp op) {
+  int left = pop();
+  int right = pop();
+
+  emit("%-4s %s, %s, %s", OP_NAMES[op], R(right), R(left), R(right));
+  freeReg(left);
+  push(right);
+}
+
+void rvPushZero(void) {
+  push(REG_ZERO);
+}
+
+void rvAddImm(int value) {
+  int a = pop();
+  addImm(R(a), R(a), value);
+  push(a);
+}
+
+void rvShiftLeft(int bits) {
+  int a = pop();
+  emit("slli %s, %s, %d", R(a), R(a), bits);
   push(a);
 }
 

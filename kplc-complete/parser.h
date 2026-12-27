@@ -8,6 +8,7 @@
 #include "token.h"
 #include "symtab.h"
 #include "rvgen.h"
+#include "ast.h"
 
 void scan(void);
 void eat(TokenType tokenType);
@@ -36,7 +37,7 @@ void compileParams(void);
 void compileParam(void);
 void compileStatements(void);
 void compileStatement(void);
-Type* compileLValue(LValue* lv);
+Type* compileLValue(Node** out);
 void compileAssignSt(void);
 void compileCallSt(void);
 void compileGroupSt(void);
@@ -44,16 +45,16 @@ void compileIfSt(void);
 void compileElseSt(void);
 void compileWhileSt(void);
 void compileForSt(void);
-void compileArgument(Object* param);
-void compileArguments(ObjectNode* paramList);
+void compileArgument(Object* param, Node* call);
+void compileArguments(ObjectNode* paramList, Node* call);
 void compileCondition(int falseLabel);
-Type* compileExpression(void);
-Type* compileExpression2(void);
-Type* compileExpression3(Type* argType1);
-Type* compileTerm(void);
-Type* compileTerm2(Type* argType2);
-Type* compileFactor(void);
-Type* compileIndexes(Type* arrayType, LValue* lv);
+Type* compileExpression(Node** out);
+Type* compileExpression2(Node** out);
+Type* compileExpression3(Type* argType1, Node** acc);
+Type* compileTerm(Node** out);
+Type* compileTerm2(Type* argType1, Node** acc);
+Type* compileFactor(Node** out);
+Type* compileIndexes(Type* arrayType, Node* var);
 
 int compile(char *fileName);
 

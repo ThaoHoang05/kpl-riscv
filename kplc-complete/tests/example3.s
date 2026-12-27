@@ -12,11 +12,9 @@ HANOI_1:
     sw   a1, 20(s0)
     sw   a2, 24(s0)
     lw   t0, 16(s0)
-    li   t1, 0
-    beq  t0, t1, L2
+    beq  t0, zero, L2
     lw   t0, 16(s0)
-    li   t1, 1
-    sub  t0, t0, t1
+    addi t0, t0, -1
     lw   t1, 20(s0)
     li   t3, 6
     lw   t4, 20(s0)
@@ -31,8 +29,7 @@ HANOI_1:
     lw   t0, 12(s0)
     lw   t1, 12(s0)
     lw   t1, 16(t1)
-    li   t3, 1
-    add  t1, t1, t3
+    addi t1, t1, 1
     sw   t1, 16(t0)
     li   a0, 10
     li   a7, 11
@@ -55,8 +52,7 @@ HANOI_1:
     li   a7, 1
     ecall
     lw   t0, 16(s0)
-    li   t1, 1
-    sub  t0, t0, t1
+    addi t0, t0, -1
     li   t1, 6
     lw   t3, 20(s0)
     sub  t1, t1, t3
@@ -122,8 +118,7 @@ L7:
     lw   t0, 20(s0)
     li   t1, 4
     blt  t1, t0, L8
-    li   t0, 0
-    sw   t0, 16(s0)
+    sw   zero, 16(s0)
     lw   t0, 20(s0)
     lw   t1, 24(s0)
     lw   t3, 28(s0)

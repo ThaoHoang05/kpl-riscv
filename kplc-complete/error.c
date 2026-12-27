@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include "error.h"
 
-#define NUM_OF_ERRORS 32
+#define NUM_OF_ERRORS 34
 
 struct ErrorMessage {
   ErrorCode errorCode;
@@ -47,7 +47,9 @@ struct ErrorMessage errors[NUM_OF_ERRORS] = {
   {ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, "The number of arguments and the number of parameters are inconsistent."},
   {ERR_OUT_OF_REGISTERS, "Expression too complex: out of registers."},
   {ERR_TOO_MANY_PARAMETERS, "Too many parameters (at most 7)."},
-  {ERR_TOO_MANY_LVALUES, "Too many variables in one assignment."}
+  {ERR_TOO_MANY_LVALUES, "Too many variables in one assignment."},
+  {ERR_DIVISION_BY_ZERO, "Division by constant zero."},
+  {ERR_INDEX_OUT_OF_RANGE, "Constant array index out of range."}
 };
 
 void error(ErrorCode err, int lineNo, int colNo) {

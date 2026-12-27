@@ -9,8 +9,7 @@ PSUM1_2:
     sw   t2, 12(sp)
     mv   s0, sp
     sw   a0, 16(s0)
-    li   t0, 0
-    sw   t0, 24(s0)
+    sw   zero, 24(s0)
     li   t0, 1
     sw   t0, 20(s0)
 L3:
@@ -63,8 +62,7 @@ PSUM2_5:
     lw   t2, 12(s0)
     jal  ra, PSUM1_2
     lw   t0, 20(s0)
-    li   t1, 0
-    sw   t1, 0(t0)
+    sw   zero, 0(t0)
     li   t0, 1
     sw   t0, 24(s0)
 L6:

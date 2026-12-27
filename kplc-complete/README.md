@@ -60,6 +60,8 @@ OK: 12, loi: 0
 | assign | Gán đồng thời nhiều biến, kiểu CHAR, phần tử mảng | – |
 | sum | Biểu thức `SUM` | – |
 | calls | Gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | – |
+| order | Thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo | – |
+| deep | Biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | – |
 
 ## Cấu trúc mã nguồn
 
@@ -69,6 +71,7 @@ OK: 12, loi: 0
 | `scanner.c`, `token.c` | Phân tích từ vựng |
 | `parser.c` | Phân tích cú pháp đệ quy xuống, gọi kiểm tra ngữ nghĩa và sinh mã |
 | `symtab.c`, `semantics.c` | Bảng ký hiệu, kiểm tra ngữ nghĩa, offset trong frame |
+| `ast.c` | Cây cú pháp cho biểu thức: gấp hằng, Sethi–Ullman, sinh mã từ cây |
 | `rvgen.c` | Sinh hợp ngữ RISC-V: cấp thanh ghi, frame, lời gọi, vào/ra |
 | `error.c`, `debug.c` | Báo lỗi, in bảng ký hiệu |
 | `main.c` | Chương trình chính của `kplc` |
@@ -82,7 +85,7 @@ Các file của bản máy ảo (`codegen.c`, `instructions.c`, `interpreter/`, 
 
 ## Giới hạn
 
-- Tối đa 7 tham số mỗi chương trình con; biểu thức lồng quá sâu (cần hơn 17 thanh ghi tạm) bị báo lỗi lúc dịch.
+- Tối đa 7 tham số mỗi chương trình con; biểu thức chỉ bị báo hết thanh ghi khi thật sự cần hơn 17 thanh ghi cùng lúc (nhờ Sethi–Ullman, lồng sâu kiểu `1+(2+(...))` chỉ cần 2).
 - Lệnh rẽ nhánh nhảy được ±4 KiB: thân `IF`/`WHILE` quá dài thì RARS báo lỗi khi assemble.
 - Chia cho 0 không báo lỗi (RISC-V trả về −1).
 - `WRITEI` in số liền nhau, không có dấu cách (giống bản máy ảo).
