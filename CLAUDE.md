@@ -26,6 +26,7 @@ Cập nhật mục **Nhật ký** mỗi khi có thay đổi đáng kể.
 ```
 make                                  # build kplc (Makefile tự dịch lại khi sửa .h)
 make test                             # dịch tests/*.kpl → tests/*.s, chạy RARS, so với tests/expected_output/
+make bench                            # số lệnh thực thi trên RARS (tuỳ chọn ic) của từng test có đáp án
 make run F=tests/example2.kpl         # dịch ra out.s và chạy bằng RARS
 ./kplc tests/swap.kpl out.s -dump     # dịch, -dump in hợp ngữ ra màn hình
 ```
@@ -39,6 +40,8 @@ make run F=tests/example2.kpl         # dịch ra out.s và chạy bằng RARS
 ## Kiến trúc kplc
 
 Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống, gọi luôn kiểm tra ngữ nghĩa và sinh mã) → `symtab/semantics` → `ast` (cây biểu thức) → `rvgen` (sinh hợp ngữ vào bộ đệm, ghi file khi dịch xong).
+
+- **Peephole trong `rvgen.c`:** `lastInstr` = vị trí lệnh vừa ghi (đặt `-1` khi `out()` ghi nhãn/chú thích). `moveFromDying(rd, rs)` thay `mv aN, tX` bằng cách đổi đích lệnh trước (hoặc bỏ cặp `mv t0,a0`/`mv a0,t0`); `readDying(r)` bỏ `mv tX, a0` ngay trước và đọc thẳng `a0` (dùng trong `rvStore`, `rvBinary`). Chỉ áp dụng khi thanh ghi tạm được giải phóng ngay sau đó.
 
 - **AST cho biểu thức (`ast.c/h`, từ 2026-12-27):** các hàm `compileExpression/Term/Factor/LValue/Indexes/Arguments` dựng cây `Node` (N_CONST, N_VAR, N_NEG, N_BIN, N_CALL), không sinh mã. Câu lệnh vẫn một lượt: gọi `astGenExpr`/`astGenOperand` (đẩy đúng 1 thanh ghi), `astGenLValue`, `astGenCall`, `astGenCondition`, rồi `astFree`.
   - Gấp hằng lúc dựng cây (không gấp `/0`, `INT_MIN/-1`); bỏ `x+0`, `x*1`…; hằng làm số tức thời (`addi`, `slli`, `neg`, `zero`); chỉ số mảng hằng cộng thẳng vào offset; điều kiện hằng bỏ nhánh.
@@ -57,7 +60,7 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 
 ## Mở rộng ngôn ngữ đã thêm (so với bản gốc)
 
-1. **Gán đồng thời** `x, y := e1, e2;` (`compileAssignSt`): tính địa chỉ các vế trái, rồi tất cả vế phải vào thanh ghi, rồi mới ghi (từ phải sang trái). Kiểm tra số lượng (`Invalid statement.`) và kiểu từng cặp. Tối đa 64 vế trái (`ERR_TOO_MANY_LVALUES`).
+1. **Gán đồng thời** `x, y := e1, e2;` (`compileAssignSt`): tính địa chỉ các vế trái, rồi tất cả vế phải vào thanh ghi, rồi mới ghi **từ trái sang phải** (`rvStoreMany`; vế trái trùng nhau thì vế sau thắng: `x, x := 1, 2` cho x = 2, khác máy ảo ghi phải sang trái cho x = 1). Kiểm tra số lượng (`Invalid statement.`) và kiểu từng cặp. Tối đa 64 vế trái (`ERR_TOO_MANY_LVALUES`).
 2. **`SUM e1, e2, ...`** (`compileFactor`, từ khoá `KW_SUM`): chuỗi lệnh `add`; mọi biểu thức phải là số nguyên.
    - `SUM` là từ khoá cố định (người dùng chốt) ⇒ `tests/example4.kpl` (có `FUNCTION SUM`) không dịch được → `make test` báo SKIP.
    - `SUM` nuốt mọi dấu phẩy phía sau: trong đối số / gán đồng thời phải viết `(SUM a, b)`.
@@ -65,7 +68,7 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
 
 ## Trạng thái hiện tại (2026-12-27)
 
-- Build không warning. `make test`: 15/15 OK trên RARS (assign, calls, context, deep, example1–3, 5–9, order, sum, swap); example4 SKIP.
+- Build không warning. `make test`: 17/17 OK trên RARS (assign, calls, context, deep, dup, example1–3, 5–9, order, peep, sum, swap); example4 SKIP.
 - Giới hạn đã biết: tối đa 7 tham số; 17 thanh ghi tạm; lệnh nhánh chỉ nhảy ±4 KiB (thân IF/WHILE quá dài → RARS báo lỗi khi assemble);
   chia cho **biến** bằng 0 không báo lỗi (RISC-V trả −1, máy ảo cũ báo `Divide by zero`); chia cho **hằng** 0 và chỉ số mảng hằng `< 0` hoặc `> n` báo lỗi lúc dịch (`ERR_DIVISION_BY_ZERO`, `ERR_INDEX_OUT_OF_RANGE`; chỉ bắt `> n` vì bài mẫu dùng cả 0..n−1 lẫn 1..n). Mọi biến vẫn nằm trong bộ nhớ (chưa cấp phát thanh ghi cho biến).
 
@@ -89,3 +92,7 @@ Pipeline: `reader/charcode` → `scanner/token` → `parser` (đệ quy xuống,
   Test mới `order.kpl` (thứ tự tính có hiệu ứng phụ, gấp hằng, so sánh đảo; đáp án = bản cũ không AST trên RARS) và `deep.kpl` (lồng 30 tầng: bản cũ báo hết thanh ghi; đáp án tính tay). Số lệnh: context 241→123, assign 96→70, calls 409→363, sum 123→104, example8 188→175.
 - **2026-12-27** – Lỗi lúc dịch mới: `ERR_DIVISION_BY_ZERO` (chia cho hằng 0, kiểm tra sau khi gấp hằng, trong `compileTerm2`) và `ERR_INDEX_OUT_OF_RANGE` (chỉ số hằng `< 0` hoặc `> n`, trong `compileIndexes`); kiểm tra tay vì `make test` chỉ chạy chương trình hợp lệ.
   Cập nhật `docs/SINH_MA_RISCV.md` (mục 8 mới: AST) và `docs/MO_TA_DU_AN.md` (mục 9 mới: AST, đánh số lại mục 10–16, số liệu mới).
+- **2026-12-27** – Đo số lệnh thực thi: thêm `make bench` (RARS `ic`; RARS in số lệnh ra stderr khi có `me`). Máy ảo đo bằng bản gốc trong thư mục tạm, có thêm biến đếm trong vòng lặp `run()` của `VM_duongnn.c`. Tổng (15 test, trừ deep): máy ảo 105 609, RISC-V trước AST 191 802, hiện tại 102 960 (−46%). Bảng đầy đủ: `docs/MO_TA_DU_AN.md` mục 12.2. Máy không có valgrind/perf nên chưa đo lệnh x86 của `kplrun`.
+- **2026-12-27** – Gán đồng thời đổi sang ghi **trái sang phải** (`rvStoreMany` trong `rvgen.c`, gọi từ `compileAssignSt`): swap giờ là `sw t0, a` rồi `sw t1, b`. Vế trái trùng thì vế sau thắng (khác máy ảo). Test mới `dup.kpl` (đáp án tính tay: `2`, `95`). 16/16 OK.
+- **2026-12-27** – Tối ưu thêm: peephole trong `rvgen.c` (`moveFromDying`, `readDying`, xem Kiến trúc) và luật gộp hằng `(x ± c1) ± c2` trong `astBin`. Làm trên bản sao trước. Test mới `peep.kpl` (đáp án tính tay). Số lệnh thực thi (15 test, trừ deep, dup): 102 960 → 98 073 (−5%, 0.93 lần máy ảo); `MO_TA_DU_AN.md` thêm mục 9.7, cập nhật 11, 12.1, 12.2. 17/17 OK.
+- **2026-12-27** – Gọn `rvgen`: kiểm tra cả 32 hàm trong `rvgen.h` đều đang được dùng (AST quyết định sinh gì, rvgen lo thanh ghi/frame/gọi/ecall nên không thay được). Bỏ `rvIncrement` (vòng FOR dùng `rvAddImm(1)`), gộp `rvBinarySwapped` vào `rvBinary(op, swapped)`. Mọi `tests/*.s` giống hệt trước, 17/17 OK.

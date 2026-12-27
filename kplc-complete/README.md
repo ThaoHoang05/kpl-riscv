@@ -17,6 +17,7 @@ make                               # tạo kplc
 ./kplc tests/example2.kpl out.s -dump   # dịch và in hợp ngữ ra màn hình
 make run F=tests/example2.kpl      # dịch ra out.s và chạy bằng RARS
 make test                          # dịch + chạy mọi test, so với đáp án
+make bench                         # đếm số lệnh thực thi (RARS, tuỳ chọn ic) của từng test
 make clean
 ```
 
@@ -62,6 +63,8 @@ OK: 12, loi: 0
 | calls | Gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | – |
 | order | Thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo | – |
 | deep | Biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | – |
+| dup | Gán đồng thời có vế trái trùng (ghi trái sang phải, vế sau thắng) | – |
+| peep | Gộp hằng `(x + 1) + 2`, tràn số, kết quả hàm dùng thẳng `a0` | – |
 
 ## Cấu trúc mã nguồn
 

@@ -31,7 +31,7 @@
 | 19 | Mở rộng 1: gán đồng thời `x, y := e1, e2` | 10.1 |
 | 20 | Mở rộng 2: biểu thức `SUM` | 10.2 |
 | 21 | Kiểm thử tự động bằng RARS | 11 |
-| 22 | So sánh với máy ảo; lệnh giả có làm chậm không | 12, 13 |
+| 22 | So sánh với máy ảo: số lệnh tĩnh và số lệnh thực thi; lệnh giả có làm chậm không | 12.1–12.2, 13 |
 | 23 | Giới hạn, hướng phát triển, demo, kết luận | 14, 15, 16 |
 
 ---|---|---|
@@ -64,18 +64,19 @@
 **Bối cảnh**
 - Môn học cung cấp sẵn trình biên dịch **KPL** (Kid's Programming Language, một ngôn ngữ giống Pascal) viết bằng C, mã gốc của HEDSPI – ĐHBK Hà Nội (2008).
 - Bản gốc sinh mã cho một **máy ảo ngăn xếp** tự định nghĩa (30 lệnh như `LA`, `LV`, `ST`, `CALL`…), chạy bằng chương trình `kplrun`. Mã đó không chạy được trên bất kỳ CPU thật nào.
+- Ở các bài trước (bài 5), nhóm đã thêm **gán đồng thời** và **`SUM`** vào bản máy ảo này. Trong tài liệu, "máy ảo gốc" là **bản máy ảo đó của nhóm** (đã có hai mở rộng), dùng để tạo đáp án test.
 
 **Mục tiêu đề tài**
 1. Thay bộ sinh mã máy ảo bằng bộ sinh mã **hợp ngữ RISC-V RV32IM** thật (file `.s`).
 2. Chạy kết quả trên trình mô phỏng **RARS**. RARS assemble file `.s` ra mã máy 32 bit, xem được ở tab *Text Segment*.
 3. Chỉ dùng các lệnh có trong tài liệu *RISC-V Instruction Set Summary* của môn học: RV32I, `mul`/`div`, lệnh giả và `ecall`.
-4. Bổ sung hai mở rộng ngôn ngữ: **gán đồng thời** và biểu thức **`SUM`**.
-5. Kiểm thử tự động: kết quả chạy trên RARS phải **giống hệt** kết quả của máy ảo gốc.
+4. Giữ hai mở rộng nhóm đã thêm ở bản máy ảo (**gán đồng thời**, **`SUM`**) và sinh mã RISC-V cho chúng; gán đồng thời đổi sang ghi từ trái sang phải.
+5. Kiểm thử tự động: kết quả chạy trên RARS phải **giống hệt** kết quả của máy ảo gốc, trừ test `dup` (vế trái trùng, xem mục 10.1).
 
 **Kết quả đạt được**
 - `kplc` dịch toàn bộ ngôn ngữ KPL sang RISC-V, gồm đệ quy, chương trình con lồng nhau, tham số `VAR` và mảng nhiều chiều.
 - **Biểu thức được dựng thành cây cú pháp (AST)** rồi mới sinh mã: gấp hằng, dùng số tức thời, đánh số Sethi–Ullman. Biểu thức lồng 30 tầng chỉ dùng 2 thanh ghi; trước đây bị báo hết thanh ghi.
-- **15/15 chương trình test chạy đúng trên RARS**: 8 ví dụ của môn học và 7 test tự viết.
+- **17/17 chương trình test chạy đúng trên RARS**: 8 ví dụ của môn học và 9 test tự viết.
 - Build không có cảnh báo (`gcc -Wall`).
 
 ---
@@ -569,7 +570,7 @@ Trước khi sinh mã, mỗi nút có `need` = số thanh ghi tối thiểu đ�
 | `l op r`, phải giữ trái → phải | `max(need(l), need(r) + 1)` |
 
 Khi sinh mã, **nhánh có `need` lớn hơn được tính trước**. Kết quả của nó chỉ chiếm 1 thanh ghi trong lúc tính nhánh còn lại. Khi tính nhánh phải trước:
-- `rvBinarySwapped` sinh lệnh với toán hạng đúng thứ tự (`sub đích, trái, phải`).
+- `rvBinary(op, 1)` (toán hạng trái nằm trên đỉnh) sinh lệnh với toán hạng đúng thứ tự (`sub đích, trái, phải`).
 - Với phép so sánh thì đảo toán tử (`a < b` ⇔ `b > a`).
 
 ### 9.5 Quy tắc giữ đúng ngữ nghĩa khi đổi thứ tự
@@ -615,7 +616,35 @@ Ví dụ trong `context.kpl`, biểu thức `1+(2+(…+(10+m)))`:
 
 Vì không còn giá trị nào nằm chờ khi gọi `DEEP`, các lệnh cất thanh ghi quanh `jal` cũng biến mất: số lệnh `sw s*` giảm từ 20 xuống 0.
 
+Khi chạy, tổng số lệnh **thực thi** của các test giảm 46% (191 802 → 102 960). Riêng `context` giảm 49%. Số liệu 12.2 là sau cả peephole (mục 9.7).
+
 ---
+
+### 9.7 Peephole khi ghi lệnh (`rvgen.c`)
+
+Sau AST, phần thừa còn lại chủ yếu là lệnh `mv` chuyển giá trị qua lại. `rvgen` nhớ vị trí lệnh vừa ghi (xoá khi gặp nhãn, vì có thể nhảy tới nhãn từ chỗ khác) và sửa ngay lệnh đó:
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| đối số / WRITEI: đổi đích lệnh vừa tính (`moveFromDying`) | `addi t1, t1, -1` · `mv a0, t1` | `addi a0, t1, -1` |
+| WRITEI(F(x)): hai `mv` triệt tiêu | `mv t0, a0` · `mv a0, t0` | *(không còn lệnh nào)* |
+| kết quả hàm dùng ngay (`readDying`, trong `rvStore`, `rvBinary`) | `mv t1, a0` · `mul t0, t0, t1` | `mul t0, t0, a0` |
+
+Đúng vì thanh ghi tạm (`t1` ở trên) được giải phóng ngay tại lệnh đó, không ai đọc lại.
+
+Trên AST thêm một luật gộp hằng: `(x ± c1) ± c2` → `x + (c1 ± c2)`, tính theo module 2³², nên kết quả giống hệt khi có tràn số. Ví dụ `a(.x + 2 - 1.)` thành `x + 1`. Test `peep.kpl` kiểm tra cả hai phần.
+
+| Test | Trước (lệnh trong file) | Sau |
+|---|---:|---:|
+| calls | 363 | 326 |
+| order | 411 | 379 |
+| example3 | 125 | 116 |
+| context | 123 | 113 |
+| sum | 104 | 95 |
+| assign | 70 | 64 |
+| example2 | 54 | 49 |
+
+Số lệnh thực thi (15 test, không tính deep): 102 960 → **98 073** (−5%).
 
 ## 10. Mở rộng ngôn ngữ
 
@@ -627,7 +656,7 @@ Vì không còn giá trị nào nằm chờ khi gọi `DEEP`, các lệnh cất 
 1. Phân tích lần lượt các vế trái, tính sẵn địa chỉ (LValue) của từng vế.
 2. Phân tích các vế phải, mỗi giá trị nằm trong một thanh ghi (đẩy lên ngăn xếp thanh ghi). Kiểm tra kiểu từng cặp.
 3. Kiểm tra số vế trái bằng số vế phải; nếu không, báo `Invalid statement`.
-4. Ghi **từ phải sang trái** (giá trị `en` nằm trên đỉnh ngăn xếp).
+4. Ghi **từ trái sang phải** (`rvStoreMany`): `x1 := e1` trước, `xn := en` sau. Nếu một biến xuất hiện nhiều lần ở vế trái thì vế sau thắng: `x, x := 1, 2` cho `x = 2`. Máy ảo gốc ghi phải sang trái nên cho `x = 1`; khi các vế trái khác nhau, hai cách cho cùng kết quả.
 
 ```pascal
 a := 10; b := 20;
@@ -636,8 +665,8 @@ a, b := b, a;
 ```asm
     lw   t0, 20(s0)        # b
     lw   t1, 16(s0)        # a
-    sw   t1, 20(s0)        # b := a (cũ)
     sw   t0, 16(s0)        # a := b (cũ)
+    sw   t1, 20(s0)        # b := a (cũ)
 ```
 
 Test `assign.kpl` kiểm tra: 4 biến cùng lúc, kiểu `CHAR`, phần tử mảng, và hoán đổi hai phần tử mảng.
@@ -664,30 +693,32 @@ CALL WRITEI(sum x * 3, y - 1, -x);    (* x = 2, y = 5  →  6 + 4 - 2 = 8 *)
 <tên>.kpl ──kplc──▶ <tên>.s ──RARS (input/<tên>.txt)──▶ <tên>.out ──so sánh──▶ expected_output/<tên>.txt
 ```
 
-- **Đáp án** được tạo bằng máy ảo gốc `kplrun`. Như vậy bản RISC-V phải cho **kết quả giống hệt** bản gốc.
-- Với `order` và `deep`: đáp án của `order` lấy từ bản RISC-V trước AST (đã khớp máy ảo ở mọi test khác), còn `deep` tính tay (`30·2 + 1 = 61`, `1 + … + 20 + 1 = 211`).
+- **Đáp án** được tạo bằng máy ảo gốc `kplrun`. Như vậy bản RISC-V phải cho **kết quả giống hệt** bản máy ảo, trừ `dup`.
+- Với `order` và `deep`: đáp án của `order` lấy từ bản RISC-V trước AST (đã khớp máy ảo ở mọi test khác), còn `deep` tính tay (`30·2 + 1 = 61`, `1 + … + 20 + 1 = 211`). `dup` cũng tính tay (`2`, `95`), vì máy ảo ghi phải sang trái nên in `1`, `75`.
 - Các lỗi lúc dịch mới (chia cho hằng 0, chỉ số hằng vượt phạm vi) được kiểm tra bằng tay, vì `make test` chỉ so đầu ra của chương trình chạy được.
 - RARS đọc mỗi lần `READI`/`READC` một dòng, nên file nhập ghi mỗi giá trị một dòng.
 
-**Kết quả: 15/15 OK** (example4 SKIP)
+**Kết quả: 17/17 OK** (example4 SKIP)
 
 | Test | Kiểm tra gì | Số lệnh RISC-V |
 |---|---|---:|
 | example1 | chương trình rỗng | 5 |
-| example2 | giai thừa, hàm đệ quy | 54 |
-| example3 | tháp Hà Nội (đệ quy, đọc ký tự) | 125 |
+| example2 | giai thừa, hàm đệ quy | 49 |
+| example3 | tháp Hà Nội (đệ quy, đọc ký tự) | 116 |
 | example5 | khai báo hằng, kiểu, hàm rỗng | 16 |
-| example6 | phạm vi lồng nhau, tham số `VAR` | 43 |
-| example7 | vòng `FOR` | 21 |
-| example8 | mảng 3 chiều, frame > 4 KB (offset vượt 12 bit) | 175 |
-| example9 | hàm/thủ tục lồng nhau, static link, gán giá trị trả về cho hàm bao ngoài | 123 |
-| swap | gán đồng thời `a, b := b, a` | 24 |
-| assign *(tự viết)* | gán đồng thời nhiều biến, CHAR, mảng | 70 |
-| sum *(tự viết)* | biểu thức `SUM`, lồng nhau, trong điều kiện | 104 |
-| calls *(tự viết)* | gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | 363 |
-| context *(tự viết)* | cất ngữ cảnh khi dùng nhiều thanh ghi quanh lời gọi | 123 |
-| order *(tự viết)* | thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo, chỉ số hằng | 411 |
-| deep *(tự viết)* | biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | 111 |
+| example6 | phạm vi lồng nhau, tham số `VAR` | 41 |
+| example7 | vòng `FOR` | 20 |
+| example8 | mảng 3 chiều, frame > 4 KB (offset vượt 12 bit) | 174 |
+| example9 | hàm/thủ tục lồng nhau, static link, gán giá trị trả về cho hàm bao ngoài | 117 |
+| swap | gán đồng thời `a, b := b, a` | 22 |
+| assign *(tự viết)* | gán đồng thời nhiều biến, CHAR, mảng | 64 |
+| sum *(tự viết)* | biểu thức `SUM`, lồng nhau, trong điều kiện | 95 |
+| calls *(tự viết)* | gọi hàm giữa biểu thức, chuyền tiếp `VAR`, static link 3 tầng, đệ quy | 326 |
+| context *(tự viết)* | cất ngữ cảnh khi dùng nhiều thanh ghi quanh lời gọi | 113 |
+| order *(tự viết)* | thứ tự tính khi có hiệu ứng phụ, gấp hằng, số tức thời, so sánh đảo, chỉ số hằng | 379 |
+| deep *(tự viết)* | biểu thức lồng 30 tầng (cần AST + Sethi–Ullman) | 109 |
+| dup *(tự viết)* | gán đồng thời có vế trái trùng (`x, x := 1, 2`; `x, y, x := y, x, 9`): ghi trái sang phải | 31 |
+| peep *(tự viết)* | gộp hằng `(x + 1) + 2`, tràn số khi gộp, chỉ số `x + 2 - 1`, kết quả hàm dùng thẳng `a0` | 87 |
 
 **Test cất ngữ cảnh (`context.kpl`)**:
 
@@ -705,23 +736,67 @@ x := 100+(200+(300+(...(1000+(DEEP(3) - DEEP(3)))...)));   (* 10 giá trị đan
 
 ## 12. So sánh với bản máy ảo ngăn xếp
 
-Số lệnh trong chương trình (đếm tĩnh), máy ảo so với RISC-V:
+### 12.1 Số lệnh trong chương trình (đếm tĩnh)
+
+Đếm số lệnh có trong file, chưa nói được bản nào chạy nhanh hơn (xem 12.2):
 
 | Chương trình | Máy ảo (lệnh) | RISC-V (lệnh) |
 |---|---:|---:|
 | example1 | 3 | 5 |
-| example2 | 49 | 54 |
-| example3 | 128 | 125 |
+| example2 | 49 | 49 |
+| example3 | 128 | 116 |
 | example5 | 6 | 16 |
-| example6 | 26 | 43 |
-| example7 | 25 | 21 |
-| example8 | 176 | 175 |
-| example9 | 104 | 123 |
+| example6 | 26 | 41 |
+| example7 | 25 | 20 |
+| example8 | 176 | 174 |
+| example9 | 104 | 117 |
 
 **Nhận xét**
 - Số lệnh **xấp xỉ nhau**, nhưng mỗi lệnh máy ảo là một thao tác phức tạp mà trình thông dịch phải mô phỏng (`CALL` tự dựng cả frame). Mỗi lệnh RISC-V là **một lệnh máy thật**, chạy trực tiếp trên phần cứng hoặc RARS.
 - RISC-V tốn thêm lệnh ở prologue/epilogue (cất `s0`, `ra`, static link) và ở việc cất thanh ghi quanh lời gọi, những việc mà máy ảo làm ngầm trong `CALL`/`EP`/`EF`.
 - RISC-V tiết kiệm ở điều kiện: phép so sánh và lệnh nhảy gộp thành **một** lệnh rẽ nhánh, trong khi máy ảo cần `LT` + `FJ`.
+
+### 12.2 Số lệnh thực thi (đếm khi chạy)
+
+Đây là số lệnh **thực sự chạy**, trên cùng chương trình và cùng dữ liệu nhập. Đầu ra của mọi lần chạy đều được so với đáp án và đều đúng.
+
+| Bản | Cách đếm |
+|---|---|
+| RISC-V hiện tại (AST + peephole) | RARS, tuỳ chọn `ic`: `make bench` |
+| RISC-V trước AST (commit `6b4b63a`) | như trên, build lại trong thư mục tạm |
+| Máy ảo gốc | bản gốc, thêm biến đếm vào vòng lặp thực thi của `kplrun` (`interpreter/VM_duongnn.c`) |
+
+| Test | Máy ảo | RISC-V trước AST | RISC-V hiện tại | Hiện tại so với trước AST | Hiện tại / máy ảo |
+|---|---:|---:|---:|---:|---:|
+| context | 97 245 | 179 832 | 87 424 | −51% | 0.90 |
+| calls | 3 972 | 6 132 | 5 505 | −10% | 1.39 |
+| example3 | 1 748 | 2 479 | 2 175 | −12% | 1.24 |
+| example8 | 841 | 1 148 | 1 090 | −5% | 1.30 |
+| example2 | 692 | 1 038 | 898 | −13% | 1.30 |
+| order | 549 | 602 | 488 | −19% | 0.89 |
+| example9 | 180 | 178 | 170 | −4% | 0.94 |
+| assign | 120 | 95 | 63 | −34% | 0.53 |
+| deep | 119 | *không dịch được* | 108 | – | 0.91 |
+| example7 | 118 | 107 | 100 | −7% | 0.85 |
+| sum | 86 | 118 | 91 | −23% | 1.06 |
+| example6 | 26 | 42 | 40 | −5% | 1.54 |
+| swap | 26 | 23 | 21 | −9% | 0.81 |
+| example1, example5 | 3 | 4 | 4 | 0% | 1.33 |
+| **Tổng** (không tính deep) | **105 609** | **191 802** | **98 073** | **−49%** | **0.93** |
+
+Tổng bị `context` chi phối (khoảng 90% số lệnh).
+
+**Nhận xét**
+- **AST làm chương trình chạy nhanh hơn.** Đây là so sánh công bằng: cùng máy RISC-V, cùng đơn vị lệnh. Tổng số lệnh thực thi giảm 49% (AST −46%, peephole mục 9.7 thêm −5%), và không test nào chạy chậm đi.
+  - Ở `context` (−51%), các hằng thành `addi`, nên không còn giá trị nào nằm chờ khi gọi hàm, và các lệnh cất/nạp thanh ghi quanh `jal` biến mất khỏi mỗi lời gọi.
+  - Chương trình chỉ có biến và vòng lặp đơn giản (example6, example7, swap) AST không giảm được; peephole bớt được vài lệnh `mv` (−5% đến −9%).
+- **So với máy ảo, số lệnh xấp xỉ bằng nhau (0.93 lần):**
+  - RISC-V **ít hơn** ở biểu thức, gán và vòng lặp (assign 0.53, swap 0.81, example7 0.85), nhờ lệnh nhánh gộp so sánh và hằng làm số tức thời.
+  - RISC-V **nhiều hơn** ở chương trình gọi hàm nhiều (example6 1.54, calls 1.39, example2 1.30). Theo ước tính từ mã sinh ra, một lời gọi RISC-V tốn khoảng 15 lệnh (đưa đối số vào, `jal`, prologue cất `s0`/`ra`/static link, epilogue). Máy ảo làm việc đó gọn trong vài lệnh `INT`/`CALL`/`EP`/`EF`.
+- **Nhưng hai đơn vị lệnh khác nhau.** Mỗi lệnh RISC-V là **một lệnh máy**, chạy thẳng trên CPU RISC-V. Mỗi lệnh máy ảo do chương trình C `kplrun` thông dịch: mỗi vòng lặp phải kiểm tra `debugMode`, chọn nhánh `switch`, gọi `checkStack()` và tăng `pc`; riêng `CALL` còn tự dựng cả frame. Vì vậy mỗi lệnh máy ảo tốn **nhiều** lệnh x86 thật.
+  - *Chưa đo:* máy dùng để làm đề tài không có `valgrind`/`perf`, nên chưa có số lệnh x86 thật của `kplrun`. Đây là lập luận, chưa phải số đo.
+
+**Kết luận:** sau AST và peephole, số lệnh thực thi giảm 49%. So với máy ảo, số lệnh gần bằng nhau, nhưng mỗi lệnh RISC-V chạy thẳng trên phần cứng, còn mỗi lệnh máy ảo phải qua một trình thông dịch.
 
 ---
 
@@ -786,7 +861,7 @@ kplc sinh các lệnh giả `mv`, `li`, `neg`, `j`, `ret`. Trình hợp dịch t
 1. `./kplc tests/swap.kpl out.s -dump`: cho thấy phép hoán đổi được dịch thành 2 `lw` + 2 `sw`.
 2. Mở `out.s` trong RARS → **Assemble** → tab *Text Segment* hiển thị mã máy 32 bit (cột *Code*) cạnh lệnh nguồn (cột *Source*).
 3. **Run**: cửa sổ *Run I/O* in `20` rồi `10`.
-4. `make test`: 15 dòng `OK`.
+4. `make test`: 17 dòng `OK`. `make bench`: số lệnh thực thi của từng test (mục 12.2).
 5. `./kplc tests/deep.kpl out.s -dump`: biểu thức lồng 30 tầng chỉ dùng `t0`, `t1`. Có thể so với bản trước AST, bản đó báo `Expression too complex`.
 6. (Tuỳ chọn) Cho một chương trình có lỗi, ví dụ gán `CHAR` vào `INTEGER`: `kplc` in `dòng-cột: Type inconsistency.` và không tạo file `.s`.
 
@@ -803,5 +878,5 @@ kplc sinh các lệnh giả `mv`, `li`, `neg`, `j`, `ret`. Trình hợp dịch t
   - đệ quy;
   - cất ngữ cảnh quanh lời gọi;
   - số tức thời vượt 12 bit.
-- Bổ sung hai mở rộng ngôn ngữ (gán đồng thời, `SUM`), kèm kiểm tra ngữ nghĩa.
-- Kiểm thử tự động bằng RARS: **15/15 chương trình cho kết quả đúng**, giống hệt máy ảo gốc.
+- Sinh mã RISC-V cho hai mở rộng nhóm đã thêm ở bản máy ảo (gán đồng thời, `SUM`), kèm kiểm tra ngữ nghĩa; gán đồng thời đổi sang ghi trái sang phải.
+- Kiểm thử tự động bằng RARS: **17/17 chương trình cho kết quả đúng** (giống máy ảo gốc, trừ dup: vế trái trùng thì vế sau thắng).

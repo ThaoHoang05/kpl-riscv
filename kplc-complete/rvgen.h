@@ -48,18 +48,17 @@ void rvLValueOf(Object* obj, LValue* lv);
 void rvIndex(LValue* lv, int elementSize);   // lay chi so tu dinh, cong vao dia chi
 void rvLoad(LValue* lv);          // day gia tri o nho; lv van dung duoc
 void rvLoadFree(LValue* lv);      // day gia tri o nho; giai phong lv
-void rvStore(LValue* lv);         // lay gia tri o dinh, ghi vao o nho
+void rvStore(LValue* lv);
+void rvStoreMany(LValue lvs[], int n);   // gan dong thoi, ghi trai sang phai         // lay gia tri o dinh, ghi vao o nho
 void rvPushAddress(LValue* lv);   // day dia chi o nho (tham so VAR); giai phong lv
 void rvFreeLValue(LValue* lv);
 
 void rvPushConst(int value);
-void rvBinary(enum RvBinaryOp op);
-void rvBinarySwapped(enum RvBinaryOp op);   // toan hang trai o dinh, toan hang phai ben duoi
+void rvBinary(enum RvBinaryOp op, int swapped);   // swapped: toan hang trai o dinh
 void rvPushZero(void);            // day thanh ghi zero (chi dung lam toan hang doc)
 void rvAddImm(int value);         // dinh += value
 void rvShiftLeft(int bits);       // dinh <<= bits
 void rvNeg(void);
-void rvIncrement(void);
 void rvJumpIfFalse(TokenType comparator, int label);  // lay 2 gia tri, nhay neu so sanh sai
 
 void rvCall(Object* sub, int argCount);   // ham: day gia tri tra ve

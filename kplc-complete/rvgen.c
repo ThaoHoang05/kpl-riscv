@@ -33,8 +33,20 @@ static void append(const char* fmt, va_list ap) {
   textLen += n;
 }
 
+// Vi tri dau dong cua lenh vua sinh; -1 neu sau do da co nhan/chu thich
+// (khong duoc sua lenh dung truoc nhan vi co the nhay toi nhan tu cho khac)
+static long lastInstr = -1;
+
+static void raw(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  append(fmt, ap);
+  va_end(ap);
+}
+
 static void out(const char* fmt, ...) {
   va_list ap;
+  lastInstr = -1;
   va_start(ap, fmt);
   append(fmt, ap);
   va_end(ap);
@@ -43,11 +55,59 @@ static void out(const char* fmt, ...) {
 // Mot lenh, thut le 4 dau cach
 static void emit(const char* fmt, ...) {
   va_list ap;
-  out("    ");
+  lastInstr = (long) textLen;
+  raw("    ");
   va_start(ap, fmt);
   append(fmt, ap);
   va_end(ap);
-  out("\n");
+  raw("\n");
+}
+
+// Cac lenh ghi vao toan hang dau tien (rd)
+static int writesRd(const char* op, size_t len) {
+  static const char* OPS[] = { "lw", "li", "mv", "add", "sub", "mul", "div", "addi", "slli", "neg" };
+  size_t i;
+  for (i = 0; i < sizeof(OPS) / sizeof(OPS[0]); i++)
+    if (strlen(OPS[i]) == len && strncmp(OPS[i], op, len) == 0) return 1;
+  return 0;
+}
+
+// mv rd, rs voi rs la thanh ghi tam bi giai phong ngay sau lenh nay.
+// Neu lenh lien truoc ghi vao rs thi doi dich cua lenh do thanh rd va bo mv:
+//   addi t1, t1, -1 ; mv a0, t1   ->  addi a0, t1, -1
+//   mv t0, a0 ; mv a0, t0         ->  (bo ca hai: a0 da chua gia tri)
+static void moveFromDying(const char* rd, const char* rs) {
+  char* line;
+  char* op;
+  char* dst;
+  size_t opLen, dstLen, rdLen = strlen(rd), rsLen = strlen(rs);
+  char rest[128];
+
+  if (strcmp(rd, rs) == 0) return;
+  if (lastInstr >= 0) {
+    line = text + lastInstr;
+    op = line + 4;
+    opLen = strcspn(op, " ");
+    dst = op + opLen + strspn(op + opLen, " ");
+    dstLen = strcspn(dst, ",\n");
+    if (writesRd(op, opLen) && dstLen == rsLen && strncmp(dst, rs, rsLen) == 0
+        && strlen(dst + dstLen) < sizeof(rest)) {
+      // "mv rs, rd" roi "mv rd, rs": rd van giu nguyen gia tri, bo lenh truoc
+      if (opLen == 2 && strncmp(op, "mv", 2) == 0
+          && strncmp(dst + dstLen, ", ", 2) == 0 && strncmp(dst + dstLen + 2, rd, rdLen) == 0
+          && dst[dstLen + 2 + rdLen] == '\n') {
+        textLen = (size_t) lastInstr;
+        text[textLen] = '\0';
+        lastInstr = -1;
+        return;
+      }
+      strcpy(rest, dst + dstLen);
+      textLen = (size_t) (dst - text);
+      raw("%s%s", rd, rest);
+      return;
+    }
+  }
+  emit("mv   %s, %s", rd, rs);
 }
 
 static void internalError(const char* msg) {
@@ -124,6 +184,28 @@ static void memOp(const char* op, const char* reg, int offset, const char* base)
     emit("add  a7, a7, %s", base);
     emit("%-4s %s, 0(a7)", op, reg);
   }
+}
+
+// Thanh ghi tam r sap bi doc lan cuoi roi giai phong. Neu lenh lien truoc la
+// "mv r, X" thi bo lenh do va doc thang X:  mv t1, a0 ; mul t0, t0, t1  ->  mul t0, t0, a0
+static const char* readDying(int r) {
+  static char src[8];
+  char want[16];
+  char* line;
+  size_t n, k;
+
+  if (r < 0 || lastInstr < 0) return R(r);
+  line = text + lastInstr;
+  n = (size_t) sprintf(want, "    mv   %s, ", R(r));
+  if (strncmp(line, want, n) != 0) return R(r);
+  k = strcspn(line + n, "\n");
+  if (k == 0 || k >= sizeof(src)) return R(r);
+  memcpy(src, line + n, k);
+  src[k] = '\0';
+  textLen = (size_t) lastInstr;
+  text[textLen] = '\0';
+  lastInstr = -1;
+  return src;
 }
 
 /******************* Khoi tao / ghi file ******************************/
@@ -332,9 +414,25 @@ void rvLoadFree(LValue* lv) {
     rvLoad(lv);
 }
 
+// Gan dong thoi: n gia tri tren cung ngan xep thanh ghi (e1 sau nhat, en tren dinh)
+// duoc ghi vao lvs[0..n-1] theo thu tu TRAI SANG PHAI: x1 := e1 truoc, xn := en sau.
+// Moi gia tri da nam san trong thanh ghi nen thu tu ghi la tuy y, khong phu thuoc dinh.
+void rvStoreMany(LValue lvs[], int n) {
+  int i, r;
+
+  if (regTop < n) internalError("register stack underflow");
+  for (i = 0; i < n; i++) {
+    r = regStack[regTop - n + i];
+    memOp("sw", R(r), lvs[i].offset, R(lvs[i].base));
+  }
+  for (i = 0; i < n; i++)
+    freeReg(regStack[regTop - n + i]);
+  regTop -= n;
+}
+
 void rvStore(LValue* lv) {
   int r = pop();
-  memOp("sw", R(r), lv->offset, R(lv->base));
+  memOp("sw", readDying(r), lv->offset, R(lv->base));
   freeReg(r);
 }
 
@@ -365,23 +463,17 @@ void rvPushConst(int value) {
 
 static const char* OP_NAMES[] = { "add", "sub", "mul", "div" };
 
-void rvBinary(enum RvBinaryOp op) {
-  int b = pop();
-  int a = pop();
+// swapped = 0: toan hang phai tren dinh; 1: toan hang trai tren dinh (cay tinh nhanh phai truoc).
+// Ket qua ghi vao thanh ghi phia duoi, thanh ghi tren dinh duoc giai phong.
+void rvBinary(enum RvBinaryOp op, int swapped) {
+  int top = pop();
+  int below = pop();
+  const char* t = readDying(top);
 
-  emit("%-4s %s, %s, %s", OP_NAMES[op], R(a), R(a), R(b));
-  freeReg(b);
-  push(a);
-}
-
-// Nhu rvBinary nhung toan hang trai nam tren dinh (cay da tinh nhanh phai truoc)
-void rvBinarySwapped(enum RvBinaryOp op) {
-  int left = pop();
-  int right = pop();
-
-  emit("%-4s %s, %s, %s", OP_NAMES[op], R(right), R(left), R(right));
-  freeReg(left);
-  push(right);
+  if (swapped) emit("%-4s %s, %s, %s", OP_NAMES[op], R(below), t, R(below));
+  else         emit("%-4s %s, %s, %s", OP_NAMES[op], R(below), R(below), t);
+  freeReg(top);
+  push(below);
 }
 
 void rvPushZero(void) {
@@ -403,12 +495,6 @@ void rvShiftLeft(int bits) {
 void rvNeg(void) {
   int a = pop();
   emit("neg  %s, %s", R(a), R(a));
-  push(a);
-}
-
-void rvIncrement(void) {
-  int a = pop();
-  emit("addi %s, %s, 1", R(a), R(a));
   push(a);
 }
 
@@ -443,7 +529,8 @@ void rvCall(Object* sub, int argCount) {
   // Doi so nam tren dinh ngan xep thanh ghi, doi so cuoi o tren cung
   for (i = argCount - 1; i >= 0; i--) {
     r = pop();
-    emit("mv   a%d, %s", i, R(r));
+    sprintf(name, "a%d", i);
+    moveFromDying(name, R(r));
     freeReg(r);
   }
 
@@ -485,7 +572,7 @@ void rvCall(Object* sub, int argCount) {
 
 static void writeService(int service) {
   int r = pop();
-  emit("mv   a0, %s", R(r));
+  moveFromDying("a0", R(r));
   emit("li   a7, %d", service);
   emit("ecall");
   freeReg(r);

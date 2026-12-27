@@ -486,11 +486,10 @@ void compileAssignSt(void) {
     error(ERR_INVALID_STATEMENT, currentToken->lineNo, currentToken->colNo);
   }
 
-  // Gia tri cua en nam tren cung
-  for (i = lhsCount - 1; i >= 0; i--) {
-    rvStore(&lvs[i]);
+  // Ghi trai sang phai: x1 := e1, ..., xn := en (bien lap lai thi ve sau thang)
+  rvStoreMany(lvs, lhsCount);
+  for (i = 0; i < lhsCount; i++)
     rvFreeLValue(&lvs[i]);
-  }
 }
 
 void compileCallSt(void) {
@@ -584,7 +583,7 @@ void compileForSt(void) {
   compileStatement();
 
   rvLoad(&lv);
-  rvIncrement();
+  rvAddImm(1);
   rvStore(&lv);
   rvJump(beginLabel);
   rvLabel(endLabel);

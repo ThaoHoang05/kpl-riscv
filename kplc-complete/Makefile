@@ -23,7 +23,7 @@ kplc: ${OBJS}
 # Sua file .h thi dich lai tat ca
 ${OBJS}: *.h
 
-.PHONY: all test run clean
+.PHONY: all test bench run clean
 
 # Dich moi tests/*.kpl co dap an trong tests/expected_output/, chay bang RARS
 # (du lieu nhap: tests/input/<ten>.txt neu co) va so sanh ket qua.
@@ -42,6 +42,20 @@ test: kplc
 	  else echo "$$name: DIFFERENT"; diff tests/$$name.out $$exp | head -10; grep -v -e '^$$' -e 'terminated by calling exit' tests/$$name.err; fail=$$((fail+1)); fi; \
 	  rm -f tests/$$name.log tests/$$name.err; \
 	done; echo "OK: $$pass, loi: $$fail"; [ $$fail -eq 0 ]
+
+# Dem so lenh THUC THI (tuy chon ic cua RARS) cua moi test co dap an.
+# Chi dem, khong so dau ra (da co make test). RARS in so lenh ra stderr.
+# kplc im lang khi dich thanh cong, nen co thong bao nghia la co loi.
+bench: kplc
+	@$(RARS_RUN); total=0; \
+	for f in tests/*.kpl; do \
+	  name=`basename $$f .kpl`; [ -f tests/expected_output/$$name.txt ] || continue; \
+	  in=tests/input/$$name.txt; [ -f $$in ] || in=/dev/null; \
+	  msg=`./kplc $$f tests/$$name.s`; \
+	  if [ -n "$$msg" ]; then echo "$$name: COMPILE ERROR $$msg"; continue; fi; \
+	  n=`timeout 120 "$(JAVA)" -jar "$$(p "$(RARS)")" nc me ic "$$(p tests/$$name.s)" < $$in 2>&1 >/dev/null | tr -d '\r' | grep -E '^[0-9]+$$' | tail -1`; \
+	  printf "%-10s %10s\n" $$name $$n; total=$$((total + n)); \
+	done; printf "%-10s %10s\n" TONG $$total
 
 # Dich va chay mot chuong trinh:  make run F=tests/example2.kpl
 run: kplc

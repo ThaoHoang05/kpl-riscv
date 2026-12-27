@@ -174,7 +174,7 @@ Với chương trình KPL (chỉ gọi lẫn nhau), cách của kplc đúng và 
 | KPL | RISC-V |
 |---|---|
 | `x := e` | `<e>` vào `t0` · `sw t0, off(s0)` |
-| `x1, x2 := e1, e2` | địa chỉ vế trái · `<e1>` vào `t0`, `<e2>` vào `t1` · `sw t1, …x2` · `sw t0, …x1` (tính hết vế phải rồi mới ghi, nên `a, b := b, a` hoán đổi đúng) |
+| `x1, x2 := e1, e2` | địa chỉ vế trái · `<e1>` vào `t0`, `<e2>` vào `t1` · `sw t0, …x1` · `sw t1, …x2` (tính hết vế phải rồi mới ghi, nên `a, b := b, a` hoán đổi đúng; ghi trái sang phải, vế trái trùng thì vế sau thắng) |
 | `SUM e1, …, en` | `<e1>` · `<e2>` · `add` · … |
 | `-e` | `<e>` · `neg t0, t0` |
 | `a op b` (`+ - * /`) | `add` / `sub` / `mul` / `div` |
@@ -258,8 +258,20 @@ Parser không sinh mã cho biểu thức ngay, mà dựng một cây gồm các 
 | Dựng cây | gấp hằng ngay khi tạo nút; bỏ `x + 0`, `x * 1`…; không gấp `x / 0` (báo lỗi lúc dịch) và `INT_MIN / -1` |
 | Đánh số | mỗi nút có `need` (Sethi–Ullman) và `hasCall` (cây con có lời gọi hàm) |
 | Chọn lệnh | hằng nhỏ thành `addi`; nhân lũy thừa 2 thành `slli`; `0 - x` thành `neg`; hằng 0 khi đọc thành `zero`; chỉ số mảng hằng cộng vào offset; điều kiện hằng bỏ nhánh |
-| Thứ tự tính | nhánh có `need` lớn hơn được tính trước (`rvBinarySwapped`, hoặc đảo toán tử so sánh). **Chỉ đổi thứ tự khi cả hai nhánh không có lời gọi hàm, hoặc một nhánh là hằng**, để giữ thứ tự trái → phải của máy ảo khi hàm có hiệu ứng phụ (tham số `VAR`, biến ngoài, `READI`) |
+| Thứ tự tính | nhánh có `need` lớn hơn được tính trước (`rvBinary(op, 1)`, hoặc đảo toán tử so sánh). **Chỉ đổi thứ tự khi cả hai nhánh không có lời gọi hàm, hoặc một nhánh là hằng**, để giữ thứ tự trái → phải của máy ảo khi hàm có hiệu ứng phụ (tham số `VAR`, biến ngoài, `READI`) |
 
 Kết quả: `context` 241 → 123 lệnh, `assign` 96 → 70, `sum` 123 → 104, `calls` 409 → 363. Test `deep.kpl` có biểu thức lồng 30 tầng: bản trước báo hết thanh ghi, bản này chỉ dùng `t0`, `t1`. Test `order.kpl` kiểm tra thứ tự tính khi có hiệu ứng phụ.
 
 Mô tả chi tiết kèm ví dụ cây và bảng `need`: `docs/MO_TA_DU_AN.md`, mục 9.
+
+## 9. Peephole khi ghi lệnh (`rvgen.c`)
+
+`rvgen` nhớ vị trí lệnh vừa ghi (`lastInstr`, xoá khi ghi nhãn) và sửa lệnh đó khi lệnh tiếp theo chỉ chuyển giá trị của một thanh ghi tạm sắp được giải phóng:
+
+| Hàm | Trước | Sau |
+|---|---|---|
+| `moveFromDying` (đối số, WRITEI/WRITEC) | `addi t1, t1, -1` · `mv a0, t1` | `addi a0, t1, -1` |
+| `moveFromDying` | `mv t0, a0` · `mv a0, t0` | *(bỏ cả hai)* |
+| `readDying` (`rvStore`, `rvBinary`) | `mv t1, a0` · `mul t0, t0, t1` | `mul t0, t0, a0` |
+
+Thêm luật gộp hằng trong `astBin`: `(x ± c1) ± c2` → `x + (c1 ± c2)` (module 2³²). Test: `peep.kpl`. Số lệnh thực thi giảm thêm khoảng 5%.

@@ -17,16 +17,14 @@ F_1:
 L2:
     lw   t0, 16(s0)
     lw   t1, 16(s0)
-    addi t1, t1, -1
-    mv   a0, t1
+    addi a0, t1, -1
     addi sp, sp, -4
     sw   t0, 0(sp)
     lw   t2, 12(s0)
     jal  ra, F_1
     lw   t0, 0(sp)
     addi sp, sp, 4
-    mv   t1, a0
-    mul  t0, t0, t1
+    mul  t0, t0, a0
     sw   t0, 0(s0)
 L3:
     lw   a0, 0(s0)
@@ -48,12 +46,9 @@ L4:
     li   a0, 10
     li   a7, 11
     ecall
-    lw   t0, 16(s0)
-    mv   a0, t0
+    lw   a0, 16(s0)
     mv   t2, s0
     jal  ra, F_1
-    mv   t0, a0
-    mv   a0, t0
     li   a7, 1
     ecall
     lw   t0, 16(s0)

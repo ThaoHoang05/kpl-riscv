@@ -1,0 +1,14 @@
+PROGRAM PEEP;
+VAR x : INTEGER; a : ARRAY(.5.) OF INTEGER;
+FUNCTION F(n : INTEGER) : INTEGER;
+BEGIN F := n + 1 END;
+BEGIN
+  x := 10;
+  CALL WRITEI(x + 1 + 2 - 4); CALL WRITELN;
+  CALL WRITEI(x - 3 - 7); CALL WRITELN;
+  CALL WRITEI(x + 2147483647 + 1); CALL WRITELN;
+  a(.2.) := 7; x := 1;
+  CALL WRITEI(a(.x + 2 - 1.)); CALL WRITELN;
+  x := F(x) * F(F(x)) + F(2);
+  CALL WRITEI(x)
+END.

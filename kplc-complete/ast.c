@@ -131,6 +131,18 @@ Node* astBin(enum RvBinaryOp op, Node* l, Node* r) {
     return l;
   }
 
+  // (x +- c1) +- c2  ->  x + (c1 +- c2)   (cong module 2^32 nen dung ca khi tran)
+  if ((op == RV_ADD || op == RV_SUB) && r->kind == N_CONST && l->kind == N_BIN
+      && (l->op == RV_ADD || l->op == RV_SUB) && l->right->kind == N_CONST) {
+    unsigned c1 = (unsigned) l->right->value, c2 = (unsigned) r->value;
+    unsigned c = (l->op == RV_ADD ? c1 : 0u - c1) + (op == RV_ADD ? c2 : 0u - c2);
+    Node* x = l->left;
+    l->left = NULL;
+    astFree(l);
+    r->value = (int) c;
+    return astBin(RV_ADD, x, r);
+  }
+
   // x + 0, x - 0, x * 1, x / 1, 0 + x, 1 * x  ->  x
   if (((op == RV_ADD || op == RV_SUB) && isConst(r, 0)) || ((op == RV_MUL || op == RV_DIV) && isConst(r, 1))) {
     astFree(r);
@@ -202,11 +214,11 @@ static void genBin(Node* n) {
   if (canSwap(n->left, n->right) && n->right->need > n->left->need) {
     astGenExpr(n->right);
     astGenExpr(n->left);
-    rvBinarySwapped(n->op);
+    rvBinary(n->op, 1);
   } else {
     astGenExpr(n->left);
     astGenExpr(n->right);
-    rvBinary(n->op);
+    rvBinary(n->op, 0);
   }
 }
 

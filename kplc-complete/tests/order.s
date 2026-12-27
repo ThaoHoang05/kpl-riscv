@@ -50,34 +50,29 @@ main:
     li   t0, 1
     sw   t0, 16(s0)
     lw   t0, 16(s0)
-    addi t1, s0, 16
-    mv   a0, t1
+    addi a0, s0, 16
     addi sp, sp, -4
     sw   t0, 0(sp)
     mv   t2, s0
     jal  ra, BUMP_1
     lw   t0, 0(sp)
     addi sp, sp, 4
-    mv   t1, a0
-    add  t0, t0, t1
+    add  t0, t0, a0
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    addi t0, s0, 16
-    mv   a0, t0
+    addi a0, s0, 16
     mv   t2, s0
     jal  ra, BUMP_1
     mv   t0, a0
     lw   t1, 16(s0)
     sub  t0, t0, t1
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -95,12 +90,10 @@ main:
     lw   t0, 0(sp)
     lw   t1, 4(sp)
     addi sp, sp, 8
-    mv   t3, a0
-    add  t1, t1, t3
+    add  t1, t1, a0
     mul  t0, t0, t1
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -115,13 +108,11 @@ main:
     jal  ra, G_2
     lw   t0, 0(sp)
     addi sp, sp, 4
-    mv   t1, a0
-    add  t0, t0, t1
+    add  t0, t0, a0
     lw   t1, 16(s0)
     mul  t0, t0, t1
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -129,8 +120,7 @@ main:
     ecall
     li   t0, 12
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -138,8 +128,7 @@ main:
     ecall
     li   t0, -3
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -150,17 +139,14 @@ main:
     lw   t0, 16(s0)
     neg  t0, t0
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
     lw   t0, 16(s0)
-    li   t1, 3000
-    sub  t0, t0, t1
-    li   t1, 100000
+    li   t1, 97000
     add  t0, t0, t1
     lw   t1, 16(s0)
     slli t1, t1, 3
@@ -172,8 +158,7 @@ main:
     mul  t1, t1, t3
     add  t0, t0, t1
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -188,8 +173,7 @@ main:
     li   t1, 10
     sub  t0, t1, t0
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -209,8 +193,7 @@ main:
     addi t1, t1, 1
     sub  t0, t1, t0
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -225,8 +208,7 @@ main:
     addi t1, t1, 1
     div  t0, t1, t0
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -253,8 +235,7 @@ L4:
     lw   t1, 40(s0)
     add  t0, t0, t1
     sw   t0, 36(s0)
-    lw   t0, 36(s0)
-    mv   a0, t0
+    lw   a0, 36(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -274,22 +255,19 @@ L4:
     add  t0, t0, t1
     lw   t0, 44(t0)
     lw   t1, 64(s0)
-    add  t0, t0, t1
-    mv   a0, t0
+    add  a0, t0, t1
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
     j    L5
-    li   t0, 111
-    mv   a0, t0
+    li   a0, 111
     li   a7, 1
     ecall
     j    L6
 L5:
-    li   t0, 222
-    mv   a0, t0
+    li   a0, 222
     li   a7, 1
     ecall
 L6:
@@ -302,8 +280,7 @@ L6:
     lw   t1, 16(s0)
     addi t1, t1, 1
     bge  t1, t0, L7
-    li   t0, 1
-    mv   a0, t0
+    li   a0, 1
     li   a7, 1
     ecall
     j    L8
@@ -315,8 +292,7 @@ L8:
     lw   t0, 16(s0)
     addi t0, t0, -9
     bne  zero, t0, L9
-    li   t0, 1
-    mv   a0, t0
+    li   a0, 1
     li   a7, 1
     ecall
     j    L10
@@ -333,8 +309,7 @@ L10:
     lw   t1, 16(s0)
     addi t1, t1, 1
     blt  t0, t1, L11
-    li   t0, 1
-    mv   a0, t0
+    li   a0, 1
     li   a7, 1
     ecall
     j    L12
@@ -351,8 +326,7 @@ L12:
     lw   t1, 16(s0)
     addi t1, t1, 1
     bge  t0, t1, L13
-    li   t0, 1
-    mv   a0, t0
+    li   a0, 1
     li   a7, 1
     ecall
     j    L14
@@ -363,8 +337,7 @@ L13:
 L14:
     lw   t0, 16(s0)
     blt  t0, zero, L15
-    li   t0, 1
-    mv   a0, t0
+    li   a0, 1
     li   a7, 1
     ecall
     j    L16
@@ -386,8 +359,7 @@ L17:
     sw   t0, 16(s0)
     j    L17
 L18:
-    lw   t0, 16(s0)
-    mv   a0, t0
+    lw   a0, 16(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -395,14 +367,12 @@ L18:
     ecall
     lw   t0, 20(s0)
     lw   t1, 16(s0)
-    sw   t1, 20(s0)
     sw   t0, 16(s0)
-    lw   t0, 16(s0)
-    mv   a0, t0
+    sw   t1, 20(s0)
+    lw   a0, 16(s0)
     li   a7, 1
     ecall
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
@@ -422,15 +392,13 @@ L18:
     lw   t1, 16(s0)
     add  t0, t0, t1
     sw   t0, 20(s0)
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
     li   a0, 10
     li   a7, 11
     ecall
-    li   t0, 90
-    mv   a0, t0
+    li   a0, 90
     li   a7, 11
     ecall
     li   a7, 10

@@ -29,8 +29,7 @@ P_2:
     li   t0, 97
     sw   t0, 60(s0)
     li   t0, 10
-    addi t1, s0, 60
-    mv   a1, t1
+    addi a1, s0, 60
     mv   a0, t0
     lw   t2, 12(s0)
     jal  ra, F_1
@@ -45,8 +44,7 @@ P_2:
 main:
     addi sp, sp, -420
     mv   s0, sp
-    li   t0, 10
-    mv   a0, t0
+    li   a0, 10
     mv   t2, s0
     jal  ra, P_2
     li   a7, 10

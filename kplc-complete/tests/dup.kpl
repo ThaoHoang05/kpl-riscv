@@ -1,0 +1,9 @@
+PROGRAM DUP;
+VAR x : INTEGER; y : INTEGER;
+BEGIN
+  x, x := 1, 2;
+  CALL WRITEI(x); CALL WRITELN;
+  x := 5; y := 7;
+  x, y, x := y, x, 9;
+  CALL WRITEI(x); CALL WRITEI(y)
+END.

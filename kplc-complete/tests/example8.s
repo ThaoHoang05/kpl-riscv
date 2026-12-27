@@ -183,8 +183,7 @@ L10:
 L8:
     li   a7, 4040
     add  a7, a7, s0
-    lw   t0, 0(a7)
-    mv   a0, t0
+    lw   a0, 0(a7)
     li   a7, 1
     ecall
     li   a7, 10

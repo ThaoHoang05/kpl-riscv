@@ -29,8 +29,7 @@ L4:
     lw   t1, 12(s0)
     lw   t1, 12(t1)
     lw   t1, 24(t1)
-    add  t0, t0, t1
-    mv   a0, t0
+    add  a0, t0, t1
     li   a7, 1
     ecall
     li   a0, 10
@@ -57,8 +56,7 @@ PSUM2_5:
     mv   s0, sp
     sw   a0, 16(s0)
     sw   a1, 20(s0)
-    lw   t0, 16(s0)
-    mv   a0, t0
+    lw   a0, 16(s0)
     lw   t2, 12(s0)
     jal  ra, PSUM1_2
     lw   t0, 20(s0)
@@ -102,8 +100,7 @@ FSUM_1:
     mv   s0, sp
     sw   a0, 16(s0)
     lw   t0, 16(s0)
-    addi t1, s0, 20
-    mv   a1, t1
+    addi a1, s0, 20
     mv   a0, t0
     mv   t2, s0
     jal  ra, PSUM2_5
@@ -125,12 +122,9 @@ main:
     ecall
     mv   t0, a0
     sw   t0, 16(s0)
-    lw   t0, 16(s0)
-    mv   a0, t0
+    lw   a0, 16(s0)
     mv   t2, s0
     jal  ra, FSUM_1
-    mv   t0, a0
-    mv   a0, t0
     li   a7, 1
     ecall
     li   a0, 10

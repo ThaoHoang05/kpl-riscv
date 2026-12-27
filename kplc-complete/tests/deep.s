@@ -81,8 +81,7 @@ main:
     lw   t1, 16(s0)
     add  t0, t1, t0
     lw   t1, 16(s0)
-    add  t0, t1, t0
-    mv   a0, t0
+    add  a0, t1, t0
     li   a7, 1
     ecall
     li   a0, 10
@@ -110,8 +109,7 @@ main:
     addi t0, t0, 4
     addi t0, t0, 3
     addi t0, t0, 2
-    addi t0, t0, 1
-    mv   a0, t0
+    addi a0, t0, 1
     li   a7, 1
     ecall
     li   a7, 10

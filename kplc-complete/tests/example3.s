@@ -20,8 +20,7 @@ HANOI_1:
     lw   t4, 20(s0)
     sub  t3, t3, t4
     lw   t4, 24(s0)
-    sub  t3, t3, t4
-    mv   a2, t3
+    sub  a2, t3, t4
     mv   a1, t1
     mv   a0, t0
     lw   t2, 12(s0)
@@ -35,20 +34,16 @@ HANOI_1:
     li   a7, 11
     ecall
     lw   t0, 12(s0)
-    lw   t0, 16(t0)
-    mv   a0, t0
+    lw   a0, 16(t0)
     li   a7, 1
     ecall
-    lw   t0, 16(s0)
-    mv   a0, t0
+    lw   a0, 16(s0)
     li   a7, 1
     ecall
-    lw   t0, 20(s0)
-    mv   a0, t0
+    lw   a0, 20(s0)
     li   a7, 1
     ecall
-    lw   t0, 24(s0)
-    mv   a0, t0
+    lw   a0, 24(s0)
     li   a7, 1
     ecall
     lw   t0, 16(s0)
@@ -58,8 +53,7 @@ HANOI_1:
     sub  t1, t1, t3
     lw   t3, 24(s0)
     sub  t1, t1, t3
-    lw   t3, 24(s0)
-    mv   a2, t3
+    lw   a2, 24(s0)
     mv   a1, t1
     mv   a0, t0
     lw   t2, 12(s0)
@@ -86,8 +80,7 @@ L5:
     lw   t0, 16(s0)
     li   t1, 4
     blt  t1, t0, L6
-    li   t0, 32
-    mv   a0, t0
+    li   a0, 32
     li   a7, 11
     ecall
     lw   t0, 16(s0)
@@ -99,8 +92,7 @@ L6:
     ecall
     mv   t0, a0
     sw   t0, 32(s0)
-    lw   t0, 32(s0)
-    mv   a0, t0
+    lw   a0, 32(s0)
     li   a7, 11
     ecall
     lw   t0, 20(s0)
@@ -121,8 +113,7 @@ L7:
     sw   zero, 16(s0)
     lw   t0, 20(s0)
     lw   t1, 24(s0)
-    lw   t3, 28(s0)
-    mv   a2, t3
+    lw   a2, 28(s0)
     mv   a1, t1
     mv   a0, t0
     mv   t2, s0
